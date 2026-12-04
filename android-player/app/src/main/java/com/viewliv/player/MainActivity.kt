@@ -100,6 +100,7 @@ class MainActivity : Activity() {
   }
   root.addView(button("Favourites"){library(false)})
   root.addView(button("Continue watching"){library(true)})
+  root.addView(button("Settings"){settings()})
   root.addView(button("Switch profile"){profiles()})
  }
  private val terracotta = Color.rgb(185,79,45)
@@ -283,6 +284,32 @@ class MainActivity : Activity() {
    } }
   }
  }
+ private fun guide(item:CatalogItem) {
+  val dialog=android.app.AlertDialog.Builder(this).setTitle(item.name+" • TV guide").setMessage("Loading programme information…").setPositiveButton("Close",null).create()
+  dialog.show()
+  val address=serverUrl;val u=loginUser;val pw=loginPassword
+  worker.execute {
+   val result=runCatching { IptvSource().shortEpg(address,u,pw,item.id) }
+   runOnUiThread { if(dialog.isShowing) dialog.setMessage(result.getOrNull()?.takeIf{it.isNotEmpty()}?.joinToString("\n\n") ?: "Programme information unavailable from this provider.") }
+  }
+ }
+ private fun settings() {
+  root.removeAllViews();label("Settings")
+  val scroll=ScrollView(this);val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  scroll.addView(entries);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  entries.addView(button("Manage profiles"){profiles()})
+  entries.addView(button("Clear artwork memory cache"){artCache.evictAll();Toast.makeText(this,"Artwork cache cleared",Toast.LENGTH_SHORT).show()})
+  entries.addView(button("Refresh subscription"){
+   val p=profile;val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u
+   worker.execute {
+    val ok=runCatching { if(m3u) IptvSource().syncM3u(store,p,address) else for(s in listOf("live","movies","series")) IptvSource().syncXtream(store,p,address,u,pw,s) }.isSuccess
+    runOnUiThread { Toast.makeText(this,if(ok) "Refresh complete" else "Refresh incomplete; failed sections retain cache",Toast.LENGTH_LONG).show() }
+   }
+   Toast.makeText(this,"Refreshing in background",Toast.LENGTH_SHORT).show()
+  })
+  entries.addView(button("Privacy"){android.app.AlertDialog.Builder(this).setTitle("Privacy").setMessage("ViewLiv plays user-provided playlists. HTTP connections are unencrypted. Saved profile logins are encrypted on this device.").setPositiveButton("Close",null).show()})
+  root.addView(button("Home"){home()})
+ }
  private fun play(item:CatalogItem) {
   root.removeAllViews();label(item.name)
   val view=PlayerView(this)
@@ -294,6 +321,8 @@ class MainActivity : Activity() {
   val controls=LinearLayout(this)
   controls.addView(button("Aspect"){view.resizeMode=(view.resizeMode+1)%5})
   controls.addView(button("Favourite"){toggleFavorite(item)})
+  if(section=="live" && !isM3u) controls.addView(button("TV guide"){guide(item)})
+  controls.addView(button("Retry"){player?.prepare();player?.play()})
   root.addView(controls)
   player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));playingKey?.let { key -> it.seekTo(prefs.getLong("resume:"+key,0)) };it.prepare();it.playWhenReady=true }
  }
