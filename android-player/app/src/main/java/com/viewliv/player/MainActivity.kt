@@ -118,6 +118,7 @@ class MainActivity : Activity() {
  }
  override fun onStart(){super.onStart();refreshHandler.removeCallbacks(refreshTick);refreshHandler.post(refreshTick)}
  private fun home() {
+  window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
   closeMulti()
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL };scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -225,6 +226,7 @@ class MainActivity : Activity() {
   val scroll=ScrollView(this);scroll.addView(form);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
  }
  private fun browse() {
+  window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   label("ViewLiv • "+profile)
   val nav=LinearLayout(this)
@@ -424,6 +426,22 @@ class MainActivity : Activity() {
   entries.addView(button("Privacy"){android.app.AlertDialog.Builder(this).setTitle("Privacy").setMessage("ViewLiv plays user-provided playlists. HTTP connections are unencrypted. Saved profile logins are encrypted on this device.").setPositiveButton("Close",null).show()})
   root.addView(button("Home"){home()})
  }
+ private fun chooseTrack(type:Int) {
+  val ep=player ?: return
+  val choices=mutableListOf<Pair<androidx.media3.common.Tracks.Group,Int>>()
+  val labels=mutableListOf("Automatic","Off")
+  for(group in ep.currentTracks.groups) if(group.type==type) for(i in 0 until group.length) {
+   if(!group.isTrackSupported(i)) continue
+   val format=group.getTrackFormat(i)
+   choices.add(group to i)
+   labels.add(listOfNotNull(format.label,format.language,format.sampleMimeType).joinToString(" • ").ifBlank{"Track "+choices.size})
+  }
+  android.app.AlertDialog.Builder(this).setTitle(if(type==androidx.media3.common.C.TRACK_TYPE_AUDIO) "Audio tracks" else "Subtitles").setItems(labels.toTypedArray()){_,index->
+   val builder=ep.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type,index==1)
+   if(index>=2) { val (group,track)=choices[index-2];builder.setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup,track)) }
+   ep.trackSelectionParameters=builder.build()
+  }.setNegativeButton("Cancel",null).show()
+ }
  private fun play(item:CatalogItem) {
   root.removeAllViews();label(item.name)
   val view=PlayerView(this)
@@ -437,7 +455,14 @@ class MainActivity : Activity() {
   controls.addView(button("Favourite"){toggleFavorite(item)})
   if(section=="live" && !isM3u) controls.addView(button("TV guide"){guide(item)})
   controls.addView(button("Retry"){player?.prepare();player?.play()})
-  root.addView(controls)
+  controls.addView(button("Audio"){chooseTrack(androidx.media3.common.C.TRACK_TYPE_AUDIO)})
+  controls.addView(button("Subtitles"){chooseTrack(androidx.media3.common.C.TRACK_TYPE_TEXT)})
+  controls.addView(button("Fullscreen"){
+   for(i in 0 until root.childCount) { val child=root.getChildAt(i);if(child!==view) child.visibility=View.GONE }
+   window.decorView.systemUiVisibility=5894
+   view.setOnClickListener { for(i in 0 until root.childCount) root.getChildAt(i).visibility=View.VISIBLE;window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;view.setOnClickListener(null) }
+  })
+  val controlScroll=HorizontalScrollView(this);controlScroll.addView(controls);root.addView(controlScroll)
   player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));playingKey?.let { key -> it.seekTo(prefs.getLong("resume:"+key,0)) };it.prepare();it.playWhenReady=true }
  }
  override fun onStop(){extraPlayers.forEach{it.pause()};refreshHandler.removeCallbacks(refreshTick);savePosition();super.onStop();player?.pause()}
