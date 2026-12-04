@@ -31,6 +31,11 @@ class CatalogStore(context: Context) : SQLiteOpenHelper(context, "catalog.db", n
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+    fun find(profile:String,section:String,id:String): CatalogItem? {
+        readableDatabase.query("catalog",arrayOf("id","name","category","url","logo"),"profile=? AND section=? AND id=?",arrayOf(profile,section,id),null,null,null,"1").use { c ->
+            return if(c.moveToFirst()) CatalogItem(c.getString(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4)) else null
+        }
+    }
     fun page(profile: String, section: String, category: String?, prefix: String, offset: Int, limit: Int = 60): List<CatalogItem> {
         val args = mutableListOf(profile,section)
         var where = "profile=? AND section=?"
