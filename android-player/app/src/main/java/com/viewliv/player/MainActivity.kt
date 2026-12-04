@@ -26,6 +26,31 @@ class MainActivity : Activity() {
  private var loginPassword=""
  private var isM3u=false
  private var offset = 0
+ private val images=Executors.newFixedThreadPool(3)
+ private val artCache=object:android.util.LruCache<String,android.graphics.Bitmap>(24*1024*1024) { override fun sizeOf(key:String,value:android.graphics.Bitmap)=value.byteCount }
+ private fun artwork(view:ImageView,url:String) {
+  view.tag=url;view.setImageDrawable(null)
+  if(url.isBlank()) return
+  artCache.get(url)?.let { view.setImageBitmap(it);return }
+  images.execute {
+   val bitmap=runCatching {
+    val conn=java.net.URL(url).openConnection().apply { connectTimeout=5000;readTimeout=5000 }
+    conn.getInputStream().use { android.graphics.BitmapFactory.decodeStream(it,null,android.graphics.BitmapFactory.Options().apply { inSampleSize=2 }) }
+   }.getOrNull()
+   if(bitmap!=null) { if(bitmap.byteCount<1024*1024) artCache.put(url,bitmap);runOnUiThread { if(view.tag==url) view.setImageBitmap(bitmap) } }
+  }
+ }
+ private fun home() {
+  player?.release();player=null;root.removeAllViews()
+  label("ViewLiv")
+  label("Where entertainment lives")
+  val banner=TextView(this).apply { text="Your entertainment\\nAll in one place".replace("\\n","\n");textSize=28f;setTextColor(Color.WHITE);setPadding(dp(24),dp(32),dp(24),dp(32));background=shape(navy,20) }
+  root.addView(banner,LinearLayout.LayoutParams(-1,-2))
+  for((key,title) in listOf("live" to "Live TV","movies" to "Movies","series" to "TV Series")) {
+   root.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(12) })
+  }
+  root.addView(button("Switch profile"){login()})
+ }
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
  private fun shape(color:Int, radius:Int=14) = GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
@@ -61,14 +86,14 @@ class MainActivity : Activity() {
     try {
      if(m3u) IptvSource().syncM3u(store,p,address)
      else IptvSource().syncXtream(store,p,address,u,pw,"live")
-     runOnUiThread { section="live"; offset=0; browse() }
+     runOnUiThread { section="live"; offset=0; home() }
      if(!m3u) for(s in listOf("movies","series")) try { IptvSource().syncXtream(store,p,address,u,pw,s) } catch(_:Exception) {}
     } catch(_:Exception) { runOnUiThread { status.text="Connection failed. Check server and credentials." } }
    }
   }
   root.addView(button("Connect Xtream Codes"){connect(false)})
   root.addView(button("Import M3U URL"){connect(true)})
-  root.addView(button("Open cached profile"){profile=name.text.toString().trim();offset=0;browse()})
+  root.addView(button("Open cached profile"){profile=name.text.toString().trim();offset=0;home()})
  }
  private fun browse() {
   player?.release();player=null;root.removeAllViews()
@@ -82,12 +107,25 @@ class MainActivity : Activity() {
   var selectedCategory:String?=null
   category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories"))
   val search=field("Search by name")
-  val list=ListView(this)
+  val list:AbsListView=if(section=="live") ListView(this) else GridView(this).apply { numColumns=if(resources.configuration.screenWidthDp>=600) 5 else 2; horizontalSpacing=dp(8);verticalSpacing=dp(8);stretchMode=GridView.STRETCH_COLUMN_WIDTH }
   root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
   val p=profile;val s=section
   val items=ArrayList<CatalogItem>()
   val names=ArrayList<String>()
-  val adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,names)
+  val adapter=object:BaseAdapter() {
+   override fun getCount()=items.size
+   override fun getItem(position:Int)=items[position]
+   override fun getItemId(position:Int)=position.toLong()
+   override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+    val item=items[position]
+    val card=LinearLayout(this@MainActivity).apply { orientation=if(s=="live") LinearLayout.HORIZONTAL else LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(Color.WHITE) }
+    val art=ImageView(this@MainActivity).apply { scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(navy) }
+    card.addView(art,if(s=="live") LinearLayout.LayoutParams(dp(56),dp(48)) else LinearLayout.LayoutParams(-1,dp(180)))
+    artwork(art,item.logo)
+    card.addView(TextView(this@MainActivity).apply { text=item.name;setTextColor(navy);textSize=15f;maxLines=2;setPadding(dp(8),dp(8),dp(4),dp(8)) })
+    return card
+   }
+  }
   list.adapter=adapter
   var loading=false; var ended=false; var generation=0
   fun load(reset:Boolean=false) {
@@ -125,7 +163,7 @@ class MainActivity : Activity() {
    val cats=runCatching { IptvSource().categories(serverUrl,loginUser,loginPassword,s) }.getOrDefault(emptyMap())
    runOnUiThread { if(category.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values) } }
   }
-  root.addView(button("Profiles"){login()})
+  root.addView(button("Home"){home()})
   load()
 
  }
@@ -151,8 +189,10 @@ class MainActivity : Activity() {
   val view=PlayerView(this)
   root.addView(view,LinearLayout.LayoutParams(-1,0,1f))
   root.addView(button("Back"){browse()})
+  player?.release()
+  view.keepScreenOn=true
   player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));it.prepare();it.playWhenReady=true }
  }
  override fun onStop(){super.onStop();player?.pause()}
- override fun onDestroy(){player?.release();worker.shutdown();super.onDestroy()}
+ override fun onDestroy(){player?.release();worker.shutdown();images.shutdownNow();super.onDestroy()}
 }
