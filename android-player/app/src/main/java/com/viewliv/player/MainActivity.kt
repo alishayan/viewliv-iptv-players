@@ -69,13 +69,21 @@ class MainActivity : Activity() {
  }
  private var playingKey:String?=null
  private fun details(item:CatalogItem) {
-  root.removeAllViews();label(item.name)
-  val art=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER }
-  root.addView(art,LinearLayout.LayoutParams(-1,dp(240)));artwork(art,item.logo)
-  root.addView(button(if(section=="series") "Seasons and episodes" else "Watch"){if(item.url.isNotEmpty()) play(item) else openEpisodes(item)})
-  root.addView(button(if(favorite(item)) "Remove favourite" else "Add favourite"){toggleFavorite(item);details(item)})
-  root.addView(button("Back"){browse()})
+  root.removeAllViews();label(if(section=="series") "Series • "+item.name else "Movies • "+item.name)
+  val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+  val panel=LinearLayout(this).apply { orientation=if(wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+  root.addView(panel,LinearLayout.LayoutParams(-1,0,1f))
+  val art=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER;background=shape(Color.rgb(16,43,54),18) }
+  panel.addView(art,if(wide) LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,dp(180)));artwork(art,item.logo)
+  val scroll=ScrollView(this);val copy=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(12),dp(16),dp(12)) };scroll.addView(copy)
+  panel.addView(scroll,if(wide) LinearLayout.LayoutParams(0,-1,2f) else LinearLayout.LayoutParams(-1,0,1f))
+  copy.addView(TextView(this).apply { text=item.name;textSize=26f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD) })
+  copy.addView(TextView(this).apply { text=if(section=="series") "TV Series" else "Movie";setTextColor(navy);textSize=16f })
+  copy.addView(button(if(section=="series") "Seasons and episodes" else if(prefs.getLong("resume:"+itemKey(item),0)>0) "Resume watching" else "Watch now"){if(item.url.isNotEmpty()) play(item) else openEpisodes(item)})
+  copy.addView(button(if(favorite(item)) "Remove favourite" else "Add favourite"){toggleFavorite(item);details(item)})
+  copy.addView(button("Back to library"){browse()})
  }
+
  private val images=java.util.concurrent.ThreadPoolExecutor(3,3,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(96),java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
  private val artCache=object:android.util.LruCache<String,android.graphics.Bitmap>(24*1024*1024) { override fun sizeOf(key:String,value:android.graphics.Bitmap)=value.byteCount }
  private fun artwork(view:ImageView,url:String) {
@@ -119,7 +127,7 @@ class MainActivity : Activity() {
  }
  override fun onStart(){super.onStart();refreshHandler.removeCallbacks(refreshTick);refreshHandler.post(refreshTick)}
  private fun home() {
-  window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+  window.decorView.systemUiVisibility=if(darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
   closeMulti();savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
   val shell=LinearLayout(this).apply { orientation=if(wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
@@ -185,8 +193,10 @@ class MainActivity : Activity() {
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
  private fun shape(color:Int, radius:Int=14) = GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
- private val ivory = Color.rgb(245,235,221)
- private val navy = Color.rgb(16,43,54)
+ private val darkTheme get()=prefs.getBoolean("dark_theme",false)
+ private val ivory get()=if(darkTheme) Color.rgb(22,32,38) else Color.rgb(245,235,221)
+ private val surface get()=if(darkTheme) Color.rgb(39,53,60) else Color.WHITE
+ private val navy get()=if(darkTheme) Color.rgb(245,235,221) else Color.rgb(16,43,54)
  override fun onCreate(state: Bundle?) {
   super.onCreate(state)
   applyOrientation()
@@ -200,7 +210,7 @@ class MainActivity : Activity() {
   if(last!=null && restoreProfile(last)) home() else profiles()
  }
  private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(Color.WHITE); background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)).apply { setStroke(dp(3),Color.WHITE) });addState(intArrayOf(android.R.attr.state_pressed),shape(Color.rgb(36,92,92)));addState(intArrayOf(),shape(terracotta)) }; isFocusable=true; minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
- private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(Color.WHITE); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
+ private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
  private fun label(value: String) = TextView(this).apply { text=value; textSize=24f; setTextColor(navy); setTypeface(null,android.graphics.Typeface.BOLD); setPadding(0,dp(8),0,dp(12)); root.addView(this) }
  private fun profileVault(): java.security.KeyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
  private fun profileKey(): javax.crypto.SecretKey {
@@ -274,7 +284,7 @@ class MainActivity : Activity() {
  }
  private fun supportsPreview()=section=="live" && resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
  private fun browse() {
-  window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+  window.decorView.systemUiVisibility=if(darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   label("ViewLiv • "+profile)
   val nav=LinearLayout(this)
@@ -291,7 +301,7 @@ class MainActivity : Activity() {
   val wideLive=supportsPreview()
   val preview=PlayerView(this).apply { useController=false;keepScreenOn=true }
   val previewTitle=TextView(this).apply { text="Select a channel";textSize=18f;setTextColor(navy) }
-  val programme=TextView(this).apply { text="Programme information";textSize=12f;setTextColor(navy);maxLines=3;setPadding(dp(8),dp(4),dp(8),dp(4));background=shape(Color.WHITE) }
+  val programme=TextView(this).apply { text="Programme information";textSize=12f;setTextColor(navy);maxLines=3;setPadding(dp(8),dp(4),dp(8),dp(4));background=shape(surface) }
   val epgWorker=guideExecutor
   var selected:CatalogItem?=null
   val guideGeneration=java.util.concurrent.atomic.AtomicInteger(0)
@@ -326,8 +336,8 @@ class MainActivity : Activity() {
    override fun getItemId(position:Int)=position.toLong()
    override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
     val item=items[position]
-    val card=LinearLayout(this@MainActivity).apply { orientation=if(s=="live") LinearLayout.HORIZONTAL else LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(Color.WHITE) }
-    val art=ImageView(this@MainActivity).apply { scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(navy) }
+    val card=LinearLayout(this@MainActivity).apply { orientation=if(s=="live") LinearLayout.HORIZONTAL else LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(surface) }
+    val art=ImageView(this@MainActivity).apply { scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.rgb(16,43,54)) }
     card.addView(art,if(s=="live") LinearLayout.LayoutParams(dp(56),dp(48)) else LinearLayout.LayoutParams(-1,dp(180)))
     artwork(art,item.logo)
     card.addView(TextView(this@MainActivity).apply { text=item.name;setTextColor(navy);textSize=15f;maxLines=2;setPadding(dp(8),dp(8),dp(4),dp(8)) })
@@ -487,6 +497,7 @@ class MainActivity : Activity() {
   root.removeAllViews();label("Settings")
   val scroll=ScrollView(this);val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
   scroll.addView(entries);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  entries.addView(Switch(this).apply { text="Dark appearance";setTextColor(navy);isChecked=darkTheme;setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("dark_theme",enabled).apply();root.setBackgroundColor(ivory);settings()} })
   entries.addView(button("Screen orientation: "+prefs.getString("orientation","Landscape")){
    val options=arrayOf("Landscape","Portrait","Automatic")
    android.app.AlertDialog.Builder(this).setTitle("Screen orientation (phones and tablets)").setSingleChoiceItems(options,options.indexOf(prefs.getString("orientation","Landscape"))){d,i->prefs.edit().putString("orientation",options[i]).apply();d.dismiss();applyOrientation();settings()}.setNegativeButton("Cancel",null).show()
@@ -540,7 +551,7 @@ class MainActivity : Activity() {
   controls.addView(button("Fullscreen"){
    for(i in 0 until root.childCount) { val child=root.getChildAt(i);if(child!==view) child.visibility=View.GONE }
    window.decorView.systemUiVisibility=5894
-   view.setOnClickListener { for(i in 0 until root.childCount) root.getChildAt(i).visibility=View.VISIBLE;window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;view.setOnClickListener(null) }
+   view.setOnClickListener { for(i in 0 until root.childCount) root.getChildAt(i).visibility=View.VISIBLE;window.decorView.systemUiVisibility=if(darkTheme) 0 else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;view.setOnClickListener(null) }
   })
   val controlScroll=HorizontalScrollView(this);controlScroll.addView(controls);root.addView(controlScroll)
   player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));playingKey?.let { key -> it.seekTo(prefs.getLong("resume:"+key,0)) };it.prepare();it.playWhenReady=true }
