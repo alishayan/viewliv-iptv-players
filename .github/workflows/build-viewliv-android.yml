@@ -1,10 +1,6 @@
 name: Build ViewLiv Android APK
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'android-player/**'
-      - '.github/workflows/build-viewliv-android.yml'
 permissions:
   contents: read
 jobs:
