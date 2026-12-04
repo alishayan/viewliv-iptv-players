@@ -16,6 +16,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
  private val worker = Executors.newSingleThreadExecutor()
+ private val guideExecutor = Executors.newSingleThreadExecutor()
  private lateinit var store: CatalogStore
  private lateinit var root: LinearLayout
  private var player: ExoPlayer? = null
@@ -290,14 +291,28 @@ class MainActivity : Activity() {
   val wideLive=supportsPreview()
   val preview=PlayerView(this).apply { useController=false;keepScreenOn=true }
   val previewTitle=TextView(this).apply { text="Select a channel";textSize=18f;setTextColor(navy) }
+  val programme=TextView(this).apply { text="Programme information";textSize=12f;setTextColor(navy);maxLines=3;setPadding(dp(8),dp(4),dp(8),dp(4));background=shape(Color.WHITE) }
+  val epgWorker=guideExecutor
   var selected:CatalogItem?=null
+  val guideGeneration=java.util.concurrent.atomic.AtomicInteger(0)
+  fun updateProgramme(item:CatalogItem) {
+   val token=guideGeneration.incrementAndGet()
+   programme.text=if(isM3u) "Programme guide unavailable for this playlist" else "Loading programme information…"
+   if(isM3u) return
+   val address=serverUrl;val u=loginUser;val pw=loginPassword
+   epgWorker.execute {
+    if(token!=guideGeneration.get()) return@execute
+    val result=runCatching { IptvSource().shortEpg(address,u,pw,item.id) }.getOrNull()
+    runOnUiThread { if(programme.isAttachedToWindow && token==guideGeneration.get()) programme.text=result?.firstOrNull()?.takeIf{it.isNotBlank()} ?: "No programme information available" }
+   }
+  }
   if(wideLive) {
    val split=LinearLayout(this);root.addView(split,LinearLayout.LayoutParams(-1,0,1f))
    split.addView(categoryRail,LinearLayout.LayoutParams(dp(145),-1))
    split.addView(list,LinearLayout.LayoutParams(0,-1,1f))
    val pane=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(8),0,0,0) }
    split.addView(pane,LinearLayout.LayoutParams(0,-1,2f))
-   pane.addView(preview,LinearLayout.LayoutParams(-1,0,1f));pane.addView(previewTitle)
+   pane.addView(preview,LinearLayout.LayoutParams(-1,0,1f));pane.addView(previewTitle);pane.addView(programme)
    val controls=LinearLayout(this);pane.addView(controls)
    controls.addView(button("Fullscreen"){selected?.let{play(it)}})
    controls.addView(button("TV guide"){selected?.let{if(!isM3u) guide(it)}})
@@ -339,7 +354,7 @@ class MainActivity : Activity() {
   categoryRail.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,listOf("All categories"))
   categoryRail.setOnItemClickListener { _,_,i,_->selectedCategory=categoryIds.getOrNull(i);load(true) }
   categoryRail.setOnItemLongClickListener { _,_,i,_->val cat=categoryIds.getOrNull(i);if(cat!=null && prefs.getString("pin:"+p,null)!=null) authorize { val key="locked:"+p+"|"+s+"|"+cat;prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply() };true }
-  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; val open={if(wideLive) { selected=item;previewTitle.text=item.name;player?.release();player=ExoPlayer.Builder(this).build().also { preview.player=it;it.setMediaItem(MediaItem.fromUri(item.url));it.prepare();it.playWhenReady=true } } else if(s=="live") play(item) else details(item)};if(locked(s,item.category)) authorize(open) else open() }
+  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; val open={if(wideLive) { selected=item;previewTitle.text=item.name;updateProgramme(item);player?.release();player=ExoPlayer.Builder(this).build().also { preview.player=it;it.setMediaItem(MediaItem.fromUri(item.url));it.prepare();it.playWhenReady=true } } else if(s=="live") play(item) else details(item)};if(locked(s,item.category)) authorize(open) else open() }
   list.setOnItemLongClickListener { _,_,position,_ -> toggleFavorite(items[position]);true }
   list.setOnScrollListener(object:AbsListView.OnScrollListener {
    override fun onScrollStateChanged(v:AbsListView?, state:Int) {}
