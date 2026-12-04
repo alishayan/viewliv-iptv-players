@@ -136,10 +136,23 @@ class MainActivity : Activity() {
   val railScroll=ScrollView(this);railScroll.addView(rail)
   shell.addView(railScroll,if(wide) LinearLayout.LayoutParams(dp(174),-1) else LinearLayout.LayoutParams(-1,dp(150)))
   rail.addView(TextView(this).apply { text="ViewLiv";textSize=26f;setTextColor(Color.WHITE);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(dp(8),dp(6),0,dp(12)) })
-  fun nav(title:String,action:()->Unit) { rail.addView(button(title,action),LinearLayout.LayoutParams(-1,dp(44))) }
+  fun nav(title:String,action:()->Unit) {
+   val entry=button(title,action).apply {
+    gravity=android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+    setPadding(dp(12),0,dp(8),0);textSize=14f
+    background=android.graphics.drawable.StateListDrawable().apply {
+     addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)))
+     addState(intArrayOf(android.R.attr.state_pressed),shape(Color.rgb(36,92,92)))
+     addState(intArrayOf(),shape(if(title=="Home") terracotta else Color.rgb(16,43,54),8))
+    }
+   }
+   rail.addView(entry,LinearLayout.LayoutParams(-1,dp(42)))
+  }
+  nav("Home"){home()}
   nav("Live TV"){section="live";browse()}
   nav("Movies"){section="movies";browse()}
   nav("TV Series"){section="series";browse()}
+  nav("TV Guide"){section="live";browse()}
   nav("Favourites"){library(false)}
   nav("Continue watching"){library(true)}
   nav("Multiscreen"){multiscreen()}
@@ -147,12 +160,21 @@ class MainActivity : Activity() {
   nav("Switch profile"){profiles()}
   val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0) };scroll.addView(body)
   shell.addView(scroll,if(wide) LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,0,1f))
-  body.addView(TextView(this).apply { text="Welcome • "+profile;textSize=18f;setTextColor(navy);setPadding(0,0,0,dp(8)) })
+  val header=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
+  body.addView(header)
+  val brand=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  header.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
+  brand.addView(TextView(this).apply { text="Where entertainment lives";textSize=17f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD) })
+  brand.addView(TextView(this).apply { text=profile+"  •  "+java.text.DateFormat.getDateInstance().format(java.util.Date());textSize=12f;setTextColor(navy) })
+  header.addView(button("Search"){section="movies";browse()})
+  header.addView(button("Settings"){settings()})
+  header.addView(button("Profile"){profiles()})
   val hero=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;background=shape(Color.rgb(16,43,54),18);setPadding(dp(12),dp(10),dp(12),dp(10)) }
-  body.addView(hero,LinearLayout.LayoutParams(-1,dp(170)))
+  body.addView(hero,LinearLayout.LayoutParams(-1,dp(if(wide) 210 else 170)).apply { topMargin=dp(8) })
   val copy=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=android.view.Gravity.CENTER_VERTICAL }
   hero.addView(copy,LinearLayout.LayoutParams(0,-1,1f))
   val headline=TextView(this).apply { text="Where entertainment lives";textSize=23f;setTextColor(Color.WHITE);setTypeface(null,android.graphics.Typeface.BOLD) }
+  copy.addView(TextView(this).apply { text="FEATURED  •  MOVIES";textSize=12f;setTextColor(Color.rgb(230,185,118));setPadding(0,0,0,dp(8)) })
   copy.addView(headline)
   val art=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
   hero.addView(art,LinearLayout.LayoutParams(0,-1,1f))
@@ -174,6 +196,9 @@ class MainActivity : Activity() {
    tile.background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)));addState(intArrayOf(),shape(colors[i])) }
    tiles.addView(tile,LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(3),dp(10),dp(3),dp(6)) })
   }
+  val shortcuts=LinearLayout(this);body.addView(shortcuts)
+  shortcuts.addView(button("TV Guide"){section="live";browse()},LinearLayout.LayoutParams(0,dp(48),1f))
+  shortcuts.addView(button("Favourites"){library(false)},LinearLayout.LayoutParams(0,dp(48),1f))
   val heading=LinearLayout(this);body.addView(heading)
   heading.addView(TextView(this).apply { text="Continue Watching";textSize=19f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD) },LinearLayout.LayoutParams(0,-2,1f))
   heading.addView(button("View all"){library(true)})
@@ -210,7 +235,7 @@ class MainActivity : Activity() {
   if(last!=null && restoreProfile(last)) home() else profiles()
  }
  private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(Color.WHITE); background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)).apply { setStroke(dp(3),Color.WHITE) });addState(intArrayOf(android.R.attr.state_pressed),shape(Color.rgb(36,92,92)));addState(intArrayOf(),shape(terracotta)) }; isFocusable=true; minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
- private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
+ private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setHintTextColor(if(darkTheme) Color.LTGRAY else Color.DKGRAY); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
  private fun label(value: String) = TextView(this).apply { text=value; textSize=24f; setTextColor(navy); setTypeface(null,android.graphics.Typeface.BOLD); setPadding(0,dp(8),0,dp(12)); root.addView(this) }
  private fun profileVault(): java.security.KeyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
  private fun profileKey(): javax.crypto.SecretKey {
