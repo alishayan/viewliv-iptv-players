@@ -280,7 +280,8 @@ class MainActivity : Activity() {
   for(s in listOf("live","movies","series")) nav.addView(button(s.replaceFirstChar{it.uppercase()}){section=s;offset=0;browse()})
   root.addView(nav)
   val category=Spinner(this)
-  root.addView(category)
+  val categoryRail=ListView(this).apply { dividerHeight=dp(3);choiceMode=ListView.CHOICE_MODE_SINGLE }
+  if(!supportsPreview()) root.addView(category)
   var categoryIds=listOf<String?>(null)
   var selectedCategory:String?=null
   category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories"))
@@ -292,6 +293,7 @@ class MainActivity : Activity() {
   var selected:CatalogItem?=null
   if(wideLive) {
    val split=LinearLayout(this);root.addView(split,LinearLayout.LayoutParams(-1,0,1f))
+   split.addView(categoryRail,LinearLayout.LayoutParams(dp(145),-1))
    split.addView(list,LinearLayout.LayoutParams(0,-1,1f))
    val pane=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(8),0,0,0) }
    split.addView(pane,LinearLayout.LayoutParams(0,-1,2f))
@@ -334,6 +336,9 @@ class MainActivity : Activity() {
     }
    }
   }
+  categoryRail.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,listOf("All categories"))
+  categoryRail.setOnItemClickListener { _,_,i,_->selectedCategory=categoryIds.getOrNull(i);load(true) }
+  categoryRail.setOnItemLongClickListener { _,_,i,_->val cat=categoryIds.getOrNull(i);if(cat!=null && prefs.getString("pin:"+p,null)!=null) authorize { val key="locked:"+p+"|"+s+"|"+cat;prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply() };true }
   list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; val open={if(wideLive) { selected=item;previewTitle.text=item.name;player?.release();player=ExoPlayer.Builder(this).build().also { preview.player=it;it.setMediaItem(MediaItem.fromUri(item.url));it.prepare();it.playWhenReady=true } } else if(s=="live") play(item) else details(item)};if(locked(s,item.category)) authorize(open) else open() }
   list.setOnItemLongClickListener { _,_,position,_ -> toggleFavorite(items[position]);true }
   list.setOnScrollListener(object:AbsListView.OnScrollListener {
@@ -358,7 +363,7 @@ class MainActivity : Activity() {
   }
   if(!isM3u && serverUrl.isNotBlank()) worker.execute {
    val cats=runCatching { IptvSource().categories(serverUrl,loginUser,loginPassword,s) }.getOrDefault(emptyMap())
-   runOnUiThread { if(category.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values) } }
+   runOnUiThread { if(category.isAttachedToWindow || categoryRail.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values);categoryRail.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,listOf("All categories")+cats.values) } }
   }
   root.addView(button("Refresh "+s){
    val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u
