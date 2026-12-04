@@ -118,6 +118,7 @@ class MainActivity : Activity() {
  }
  override fun onStart(){super.onStart();refreshHandler.removeCallbacks(refreshTick);refreshHandler.post(refreshTick)}
  private fun home() {
+  closeMulti()
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL };scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
   body.addView(TextView(this).apply { text="ViewLiv";textSize=28f;setTextColor(navy) })
@@ -129,6 +130,7 @@ class MainActivity : Activity() {
   }
   body.addView(button("Favourites"){library(false)})
   body.addView(button("Continue watching"){library(true)})
+  body.addView(button("Multiscreen"){multiscreen()})
   body.addView(button("Settings"){settings()})
   body.addView(button("Switch profile"){profiles()})
  }
@@ -319,6 +321,45 @@ class MainActivity : Activity() {
    } }
   }
  }
+ private val extraPlayers=mutableListOf<ExoPlayer>()
+ private fun closeMulti(){extraPlayers.forEach{it.release()};extraPlayers.clear()}
+ private fun multiscreen() {
+  savePosition();playingKey=null;player?.release();player=null;closeMulti()
+  root.removeAllViews();label("Multiscreen • select up to four channels")
+  val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  root.addView(grid,LinearLayout.LayoutParams(-1,0,1f))
+  val p=profile
+  val slots=mutableListOf<PlayerView>()
+  for(rowIndex in 0..1) {
+   val row=LinearLayout(this);grid.addView(row,LinearLayout.LayoutParams(-1,0,1f))
+   for(col in 0..1) {
+    val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+    row.addView(cell,LinearLayout.LayoutParams(0,-1,1f))
+    val view=PlayerView(this).apply { useController=false;keepScreenOn=true }
+    cell.addView(view,LinearLayout.LayoutParams(-1,0,1f));slots.add(view)
+    cell.addView(button("Select channel"){
+     val input=EditText(this).apply { hint="Search channel name";setSingleLine(true) }
+     android.app.AlertDialog.Builder(this).setTitle("Find channel").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search"){_,_->
+      val query=input.text.toString()
+      worker.execute {
+       val channels=store.page(p,"live",null,query,0,100)
+       runOnUiThread { if(view.isAttachedToWindow) {
+        android.app.AlertDialog.Builder(this).setTitle("Choose channel").setItems(channels.map{it.name}.toTypedArray()){_,i->
+         val old=view.player as? ExoPlayer
+         if(old!=null){extraPlayers.remove(old);old.release()}
+         val ep=ExoPlayer.Builder(this).build()
+         extraPlayers.add(ep);view.player=ep;ep.volume=if(extraPlayers.size==1) 1f else 0f
+         ep.setMediaItem(MediaItem.fromUri(channels[i].url));ep.prepare();ep.play()
+        }.setNegativeButton("Cancel",null).show()
+       } }
+      }
+     }.show()
+    })
+    cell.addView(button("Audio"){extraPlayers.forEach{it.volume=if(it===view.player) 1f else 0f}})
+   }
+  }
+  root.addView(button("Home"){closeMulti();home()})
+ }
  private fun guide(item:CatalogItem) {
   val dialog=android.app.AlertDialog.Builder(this).setTitle(item.name+" • TV guide").setMessage("Loading programme information…").setPositiveButton("Close",null).create()
   dialog.show()
@@ -366,6 +407,6 @@ class MainActivity : Activity() {
   root.addView(controls)
   player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));playingKey?.let { key -> it.seekTo(prefs.getLong("resume:"+key,0)) };it.prepare();it.playWhenReady=true }
  }
- override fun onStop(){refreshHandler.removeCallbacks(refreshTick);savePosition();super.onStop();player?.pause()}
- override fun onDestroy(){savePosition();player?.release();worker.shutdown();refreshWorker.shutdown();images.shutdownNow();super.onDestroy()}
+ override fun onStop(){extraPlayers.forEach{it.pause()};refreshHandler.removeCallbacks(refreshTick);savePosition();super.onStop();player?.pause()}
+ override fun onDestroy(){closeMulti();savePosition();player?.release();worker.shutdown();refreshWorker.shutdown();images.shutdownNow();super.onDestroy()}
 }
