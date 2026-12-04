@@ -909,7 +909,7 @@ class MainActivity : Activity() {
   root.removeAllViews();root.setPadding(0,0,0,0);window.decorView.systemUiVisibility=5894
   val stage=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
   root.addView(stage,LinearLayout.LayoutParams(-1,-1))
-  val view=PlayerView(this).apply { useController=false;keepScreenOn=true;resizeMode=PlayerView.RESIZE_MODE_FIT }
+  val view=PlayerView(this).apply { useController=false;keepScreenOn=true;resizeMode=0 }
   stage.addView(view,FrameLayout.LayoutParams(-1,-1))
   val controls=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
   val top=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(10),dp(6),dp(10),dp(6));background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.argb(220,4,24,29),Color.argb(0,4,24,29))) }
@@ -964,7 +964,23 @@ class MainActivity : Activity() {
    override fun onStartTrackingTouch(bar:SeekBar?) { controlsHandler.removeCallbacks(hideControls) }
    override fun onStopTrackingTouch(bar:SeekBar?) { revealControls() }
   })
-  val update=object:Runnable { override fun run(){val ep=player; if(ep!=null && view.isAttachedToWindow){val d=ep.duration.coerceAtLeast(0);val pos=ep.currentPosition.coerceAtLeast(0);seek.progress=if(d>0)((pos*1000/d).toInt())else 0;fun time(ms:Long)="%02d:%02d".format(java.util.Locale.US,ms/60000,(ms/1000)%60);elapsed.text=time(pos);duration.text=time(d);controlsHandler.postDelayed(this,1000)} } }
+  fun formatDuration(ms:Long):String {
+   val totalSeconds=ms.coerceAtLeast(0)/1000
+   return "%02d:%02d".format(java.util.Locale.US,totalSeconds/60,totalSeconds%60)
+  }
+  val update=object:Runnable {
+   override fun run() {
+    val ep=player
+    if(ep!=null && view.isAttachedToWindow) {
+     val durationMs=ep.duration.coerceAtLeast(0)
+     val positionMs=ep.currentPosition.coerceAtLeast(0)
+     seek.progress=if(durationMs>0) ((positionMs*1000/durationMs).toInt()) else 0
+     elapsed.text=formatDuration(positionMs)
+     duration.text=formatDuration(durationMs)
+     controlsHandler.postDelayed(this,1000)
+    }
+   }
+  }
   controlsHandler.post(update);revealControls()
  }
  override fun onStop(){extraPlayers.forEach{it.pause()};refreshHandler.removeCallbacks(refreshTick);savePosition();super.onStop();player?.pause()}
