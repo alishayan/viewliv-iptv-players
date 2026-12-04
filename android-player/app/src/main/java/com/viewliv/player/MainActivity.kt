@@ -495,12 +495,33 @@ class MainActivity : Activity() {
   }
  }
  private fun guide(item:CatalogItem) {
+  if(isM3u) { android.app.AlertDialog.Builder(this).setTitle("TV guide").setMessage("This playlist does not provide an Xtream programme archive.").setPositiveButton("Close",null).show();return }
   val dialog=android.app.AlertDialog.Builder(this).setTitle(item.name+" • TV guide").setMessage("Loading programme information…").setPositiveButton("Close",null).create()
   dialog.show()
-  val address=serverUrl;val u=loginUser;val pw=loginPassword
-  worker.execute {
-   val result=runCatching { IptvSource().shortEpg(address,u,pw,item.id) }
-   runOnUiThread { if(dialog.isShowing) dialog.setMessage(result.getOrNull()?.takeIf{it.isNotEmpty()}?.joinToString("\n\n") ?: "Programme information unavailable from this provider.") }
+  val address=serverUrl;val u=loginUser;val pw=loginPassword;val p=profile
+  guideExecutor.execute {
+   val source=IptvSource()
+   val programmes=runCatching { source.fullGuide(address,u,pw,item.id) }.getOrDefault(emptyList())
+   val fallback=if(programmes.isEmpty()) runCatching { source.shortEpg(address,u,pw,item.id) }.getOrDefault(emptyList()) else emptyList()
+   runOnUiThread {
+    if(dialog.isShowing && profile==p) {
+     if(programmes.isEmpty()) dialog.setMessage(fallback.takeIf{it.isNotEmpty()}?.joinToString("\n\n") ?: "Programme information unavailable from this provider.")
+     else {
+      dialog.dismiss()
+      val labels=programmes.map { it.start+" – "+it.end+"\n"+it.title+if(it.archive && it.minutes>0) "  • Replay available" else "" }.toTypedArray()
+      android.app.AlertDialog.Builder(this).setTitle(item.name+" • TV guide").setItems(labels){_,index->
+       val programme=programmes[index]
+       val detail=android.app.AlertDialog.Builder(this).setTitle(programme.title).setMessage(programme.start+" – "+programme.end+"\n\n"+programme.description).setNegativeButton("Close",null)
+       if(programme.archive && programme.minutes in 1..1440) detail.setPositiveButton("Replay"){_,_->
+        val url=runCatching { source.archiveUrl(address,u,pw,item.id,programme) }.getOrNull()
+        if(url==null) Toast.makeText(this,"Replay unavailable",Toast.LENGTH_SHORT).show()
+        else { val open={play(item.copy(id=item.id+"@"+programme.start,name=programme.title,url=url));Unit};if(locked("live",item.category)) authorize(open) else open() }
+       }
+       detail.show()
+      }.setNegativeButton("Close",null).show()
+     }
+    }
+   }
   }
  }
  private fun settings() {
