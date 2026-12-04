@@ -21,6 +21,10 @@ class MainActivity : Activity() {
  private var player: ExoPlayer? = null
  private var profile = ""
  private var section = "live"
+ private var serverUrl=""
+ private var loginUser=""
+ private var loginPassword=""
+ private var isM3u=false
  private var offset = 0
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
@@ -52,7 +56,7 @@ class MainActivity : Activity() {
   fun connect(m3u:Boolean) {
    val p=name.text.toString().trim(); val address=server.text.toString().trim(); val u=user.text.toString(); val pw=pass.text.toString()
    if(p.isEmpty() || address.isEmpty()) { status.text="Enter profile and URL"; return }
-   profile=p; status.text="Loading…"
+   profile=p; serverUrl=address; loginUser=u; loginPassword=pw; isM3u=m3u; status.text="Loading…"
    worker.execute {
     try {
      if(m3u) IptvSource().syncM3u(store,p,address)
@@ -72,6 +76,11 @@ class MainActivity : Activity() {
   val nav=LinearLayout(this)
   for(s in listOf("live","movies","series")) nav.addView(button(s.replaceFirstChar{it.uppercase()}){section=s;offset=0;browse()})
   root.addView(nav)
+  val category=Spinner(this)
+  root.addView(category)
+  var categoryIds=listOf<String?>(null)
+  var selectedCategory:String?=null
+  category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories"))
   val search=field("Search by name")
   val list=ListView(this)
   root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
@@ -87,7 +96,7 @@ class MainActivity : Activity() {
    loading=true
    val token=generation; val q=search.text.toString(); val start=items.size
    worker.execute {
-    val batch=store.page(p,s,null,q,start)
+    val batch=store.page(p,s,selectedCategory,q,start)
     runOnUiThread {
      if(token==generation && list.isAttachedToWindow) {
       items.addAll(batch); names.addAll(batch.map{it.name}); adapter.notifyDataSetChanged()
@@ -96,7 +105,7 @@ class MainActivity : Activity() {
     }
    }
   }
-  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; if(item.url.isNotEmpty()) play(item) else Toast.makeText(this,"Episodes not implemented yet",Toast.LENGTH_SHORT).show() }
+  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; if(item.url.isNotEmpty()) play(item) else openEpisodes(item) }
   list.setOnScrollListener(object:AbsListView.OnScrollListener {
    override fun onScrollStateChanged(v:AbsListView?, state:Int) {}
    override fun onScroll(v:AbsListView?, first:Int, visible:Int, total:Int) { if(total>0 && first+visible>=total-8) load() }
@@ -108,9 +117,34 @@ class MainActivity : Activity() {
    override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { handler.removeCallbacks(searchTask); handler.postDelayed(searchTask,250) }
    override fun afterTextChanged(s:Editable?) {}
   })
+  category.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener {
+   override fun onNothingSelected(parent:android.widget.AdapterView<*>?) {}
+   override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long) { selectedCategory=categoryIds.getOrNull(position); load(true) }
+  }
+  if(!isM3u && serverUrl.isNotBlank()) worker.execute {
+   val cats=runCatching { IptvSource().categories(serverUrl,loginUser,loginPassword,s) }.getOrDefault(emptyMap())
+   runOnUiThread { if(category.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values) } }
+  }
   root.addView(button("Profiles"){login()})
   load()
 
+ }
+ private fun openEpisodes(item:CatalogItem) {
+  if(serverUrl.isBlank()) { Toast.makeText(this,"Reconnect profile to load episodes",Toast.LENGTH_SHORT).show();return }
+  root.removeAllViews();label(item.name)
+  val status=label("Loading episodes…")
+  root.addView(button("Back"){browse()})
+  val list=ListView(this)
+  root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+  worker.execute {
+   val result=runCatching { IptvSource().episodes(serverUrl,loginUser,loginPassword,item.id) }
+   runOnUiThread { if(list.isAttachedToWindow) {
+    val episodes=result.getOrNull().orEmpty()
+    status.text=if(result.isFailure) "Unable to load episodes" else if(episodes.isEmpty()) "No episodes available" else "Seasons and episodes"
+    list.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,episodes.map{it.name})
+    list.setOnItemClickListener { _,_,position,_ -> play(episodes[position]) }
+   } }
+  }
  }
  private fun play(item:CatalogItem) {
   root.removeAllViews();label(item.name)
