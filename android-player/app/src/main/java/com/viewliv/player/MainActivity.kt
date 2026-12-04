@@ -337,11 +337,15 @@ class MainActivity : Activity() {
    override fun getItemId(position:Int)=position.toLong()
    override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
     val item=items[position]
-    val card=LinearLayout(this@MainActivity).apply { orientation=if(s=="live") LinearLayout.HORIZONTAL else LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(surface) }
-    val art=ImageView(this@MainActivity).apply { scaleType=if(s=="live") ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.rgb(16,43,54)) }
-    card.addView(art,if(s=="live") LinearLayout.LayoutParams(dp(56),dp(48)) else LinearLayout.LayoutParams(-1,dp(180)))
-    artwork(art,item.logo)
-    card.addView(TextView(this@MainActivity).apply { text=item.name;setTextColor(navy);textSize=15f;maxLines=2;setPadding(dp(8),dp(8),dp(4),dp(8)) })
+    val card=(convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+     orientation=if(s=="live") LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+     setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(surface)
+     addView(ImageView(this@MainActivity).apply { scaleType=if(s=="live") ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.rgb(16,43,54)) },if(s=="live") LinearLayout.LayoutParams(dp(56),dp(48)) else LinearLayout.LayoutParams(-1,dp(180)))
+     addView(TextView(this@MainActivity).apply { textSize=15f;maxLines=2;setPadding(dp(8),dp(8),dp(4),dp(8));ellipsize=android.text.TextUtils.TruncateAt.END })
+    }
+    val art=card.getChildAt(0) as ImageView
+    if(art.tag!=item.logo) artwork(art,item.logo)
+    (card.getChildAt(1) as TextView).apply { text=item.name;setTextColor(navy) }
     return card
    }
   }
