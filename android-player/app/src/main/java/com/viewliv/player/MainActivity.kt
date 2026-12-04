@@ -89,19 +89,28 @@ class MainActivity : Activity() {
    if(bitmap!=null) { if(bitmap.byteCount<1024*1024) artCache.put(url,bitmap);runOnUiThread { if(view.tag==url) view.setImageBitmap(bitmap) } }
   }
  }
+ private fun applyOrientation() {
+  val tv=(resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK)==android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+  requestedOrientation=if(tv) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else when(prefs.getString("orientation","Landscape")) {
+   "Portrait" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+   "Automatic" -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+   else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+  }
+ }
  private fun home() {
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
-  label("ViewLiv")
-  label("Where entertainment lives")
+  val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL };scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  body.addView(TextView(this).apply { text="ViewLiv";textSize=28f;setTextColor(navy) })
+  body.addView(TextView(this).apply { text="Where entertainment lives";setTextColor(navy) })
   val banner=TextView(this).apply { text="Your entertainment\\nAll in one place".replace("\\n","\n");textSize=28f;setTextColor(Color.WHITE);setPadding(dp(24),dp(32),dp(24),dp(32));background=shape(navy,20) }
-  root.addView(banner,LinearLayout.LayoutParams(-1,-2))
+  body.addView(banner,LinearLayout.LayoutParams(-1,-2))
   for((key,title) in listOf("live" to "Live TV","movies" to "Movies","series" to "TV Series")) {
-   root.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(12) })
+   body.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(12) })
   }
-  root.addView(button("Favourites"){library(false)})
-  root.addView(button("Continue watching"){library(true)})
-  root.addView(button("Settings"){settings()})
-  root.addView(button("Switch profile"){profiles()})
+  body.addView(button("Favourites"){library(false)})
+  body.addView(button("Continue watching"){library(true)})
+  body.addView(button("Settings"){settings()})
+  body.addView(button("Switch profile"){profiles()})
  }
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
@@ -110,6 +119,7 @@ class MainActivity : Activity() {
  private val navy = Color.rgb(16,43,54)
  override fun onCreate(state: Bundle?) {
   super.onCreate(state)
+  applyOrientation()
   store = CatalogStore(this)
   root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20,20,20,20); setBackgroundColor(ivory) }
   setContentView(root)
@@ -186,6 +196,9 @@ class MainActivity : Activity() {
   root.addView(button("Connect Xtream Codes"){connect(false)})
   root.addView(button("Import M3U URL"){connect(true)})
   root.addView(button("Saved profiles"){profiles()})
+  val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  while(root.childCount>0) { val child=root.getChildAt(0);root.removeViewAt(0);form.addView(child) }
+  val scroll=ScrollView(this);scroll.addView(form);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
  }
  private fun browse() {
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
@@ -297,6 +310,10 @@ class MainActivity : Activity() {
   root.removeAllViews();label("Settings")
   val scroll=ScrollView(this);val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
   scroll.addView(entries);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  entries.addView(button("Screen orientation: "+prefs.getString("orientation","Landscape")){
+   val options=arrayOf("Landscape","Portrait","Automatic")
+   android.app.AlertDialog.Builder(this).setTitle("Screen orientation (phones and tablets)").setSingleChoiceItems(options,options.indexOf(prefs.getString("orientation","Landscape"))){d,i->prefs.edit().putString("orientation",options[i]).apply();d.dismiss();applyOrientation();settings()}.setNegativeButton("Cancel",null).show()
+  })
   entries.addView(button("Manage profiles"){profiles()})
   entries.addView(button("Clear artwork memory cache"){artCache.evictAll();Toast.makeText(this,"Artwork cache cleared",Toast.LENGTH_SHORT).show()})
   entries.addView(button("Refresh subscription"){
