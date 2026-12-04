@@ -36,6 +36,26 @@ class IptvSource {
             }
         }
     }
+    data class Programme(val title:String,val description:String,val start:String,val end:String,val archive:Boolean,val minutes:Int)
+    fun fullGuide(server:String,user:String,password:String,channel:String):List<Programme> {
+        val endpoint=Uri.parse(api(server,user,password,"get_simple_data_table")).buildUpon().appendQueryParameter("stream_id",channel).build().toString()
+        return request(endpoint) { input ->
+            val a=org.json.JSONObject(input.reader().readText()).optJSONArray("epg_listings") ?: org.json.JSONArray()
+            fun decode(s:String):String = runCatching { val d=String(android.util.Base64.decode(s,android.util.Base64.DEFAULT),Charsets.UTF_8);if(d.contains('\uFFFD') || d.any{it.isISOControl() && it!='\n' && it!='\r' && it!='\t'}) s else d }.getOrDefault(s)
+            (0 until a.length()).mapNotNull { i ->
+                val o=a.optJSONObject(i) ?: return@mapNotNull null
+                val start=o.optString("start");val end=o.optString("end")
+                val duration=((o.optLong("stop_timestamp",o.optLong("end_timestamp",0))-o.optLong("start_timestamp",0))/60).toInt()
+                Programme(decode(o.optString("title")),decode(o.optString("description")),start,end,o.optString("has_archive") in listOf("1","true"),duration)
+            }
+        }
+    }
+    fun archiveUrl(server:String,user:String,password:String,channel:String,programme:Programme):String {
+        require(programme.archive && programme.minutes in 1..1440)
+        require(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?").matches(programme.start))
+        val stamp=programme.start.take(16).replace(' ',':').replace(':','-').let { it.substring(0,10)+":"+it.substring(11,13)+"-"+it.substring(14,16) }
+        return server.trimEnd('/')+"/timeshift/"+Uri.encode(user)+"/"+Uri.encode(password)+"/"+programme.minutes+"/"+stamp+"/"+Uri.encode(channel)+".m3u8"
+    }
     fun categories(server:String,user:String,password:String,section:String): Map<String,String> {
         val action=when(section) {"live"->"get_live_categories";"movies"->"get_vod_categories";else->"get_series_categories"}
         return request(api(server,user,password,action)) { input ->
