@@ -271,6 +271,7 @@ class MainActivity : Activity() {
   while(root.childCount>0) { val child=root.getChildAt(0);root.removeViewAt(0);form.addView(child) }
   val scroll=ScrollView(this);scroll.addView(form);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
  }
+ private fun supportsPreview()=section=="live" && resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
  private fun browse() {
   window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
@@ -285,7 +286,20 @@ class MainActivity : Activity() {
   category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories"))
   val search=field("Search by name")
   val list:AbsListView=if(section=="live") ListView(this) else GridView(this).apply { numColumns=if(resources.configuration.screenWidthDp>=600) 5 else 2; horizontalSpacing=dp(8);verticalSpacing=dp(8);stretchMode=GridView.STRETCH_COLUMN_WIDTH }
-  root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+  val wideLive=supportsPreview()
+  val preview=PlayerView(this).apply { useController=false;keepScreenOn=true }
+  val previewTitle=TextView(this).apply { text="Select a channel";textSize=18f;setTextColor(navy) }
+  var selected:CatalogItem?=null
+  if(wideLive) {
+   val split=LinearLayout(this);root.addView(split,LinearLayout.LayoutParams(-1,0,1f))
+   split.addView(list,LinearLayout.LayoutParams(0,-1,1f))
+   val pane=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(8),0,0,0) }
+   split.addView(pane,LinearLayout.LayoutParams(0,-1,2f))
+   pane.addView(preview,LinearLayout.LayoutParams(-1,0,1f));pane.addView(previewTitle)
+   val controls=LinearLayout(this);pane.addView(controls)
+   controls.addView(button("Fullscreen"){selected?.let{play(it)}})
+   controls.addView(button("TV guide"){selected?.let{if(!isM3u) guide(it)}})
+  } else root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
   val p=profile;val s=section
   val items=ArrayList<CatalogItem>()
   val names=ArrayList<String>()
@@ -320,7 +334,7 @@ class MainActivity : Activity() {
     }
    }
   }
-  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; val open={if(s=="live") play(item) else details(item)};if(locked(s,item.category)) authorize(open) else open() }
+  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; val open={if(wideLive) { selected=item;previewTitle.text=item.name;player?.release();player=ExoPlayer.Builder(this).build().also { preview.player=it;it.setMediaItem(MediaItem.fromUri(item.url));it.prepare();it.playWhenReady=true } } else if(s=="live") play(item) else details(item)};if(locked(s,item.category)) authorize(open) else open() }
   list.setOnItemLongClickListener { _,_,position,_ -> toggleFavorite(items[position]);true }
   list.setOnScrollListener(object:AbsListView.OnScrollListener {
    override fun onScrollStateChanged(v:AbsListView?, state:Int) {}
