@@ -28,8 +28,36 @@ class MainActivity : Activity() {
  private var offset = 0
  private val prefs by lazy { getSharedPreferences("viewliv_preferences",MODE_PRIVATE) }
  private fun itemKey(item:CatalogItem)=profile+"|"+section+"|"+item.id
+ private fun rememberItem(item:CatalogItem) {
+  // Store metadata only; playback URLs may contain credentials.
+  prefs.edit().putString("meta:"+itemKey(item),org.json.JSONArray().put(item.name).put(item.category).toString()).apply()
+ }
+ private fun library(resume:Boolean) {
+  root.removeAllViews();label(if(resume) "Continue watching" else "Favourites")
+  val list=ListView(this);root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
+  root.addView(button("Home"){home()})
+  val p=profile
+  val prefix=if(resume) "resume:" else "fav:"
+  val keys=prefs.all.filter { (k,v)->k.startsWith(prefix+p+"|") && (if(resume) (v as? Long ?: 0)>0 else v==true) }.keys.toList()
+  worker.execute {
+   val entries=keys.mapNotNull { key ->
+    val parts=key.removePrefix(prefix+p+"|").split("|",limit=2)
+    if(parts.size!=2) null else {
+     val s=parts[0];val id=parts[1]
+     val item=store.find(p,s,id)
+     if(item==null) null else s to item
+    }
+   }
+   runOnUiThread { if(list.isAttachedToWindow) {
+    list.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,entries.map{it.second.name})
+    if(entries.isEmpty()) Toast.makeText(this,"No saved catalog items",Toast.LENGTH_SHORT).show()
+    list.setOnItemClickListener { _,_,i,_->section=entries[i].first;val item=entries[i].second;if(resume || section=="live") play(item) else details(item) }
+   } }
+  }
+ }
  private fun favorite(item:CatalogItem)=prefs.getBoolean("fav:"+itemKey(item),false)
  private fun toggleFavorite(item:CatalogItem) {
+  rememberItem(item)
   val value=!favorite(item);prefs.edit().putBoolean("fav:"+itemKey(item),value).apply()
   Toast.makeText(this,if(value) "Added to favourites" else "Removed from favourites",Toast.LENGTH_SHORT).show()
  }
@@ -70,6 +98,8 @@ class MainActivity : Activity() {
   for((key,title) in listOf("live" to "Live TV","movies" to "Movies","series" to "TV Series")) {
    root.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(12) })
   }
+  root.addView(button("Favourites"){library(false)})
+  root.addView(button("Continue watching"){library(true)})
   root.addView(button("Switch profile"){profiles()})
  }
  private val terracotta = Color.rgb(185,79,45)
@@ -157,7 +187,7 @@ class MainActivity : Activity() {
   root.addView(button("Saved profiles"){profiles()})
  }
  private fun browse() {
-  player?.release();player=null;root.removeAllViews()
+  savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   label("ViewLiv • "+profile)
   val nav=LinearLayout(this)
   for(s in listOf("live","movies","series")) nav.addView(button(s.replaceFirstChar{it.uppercase()}){section=s;offset=0;browse()})
@@ -193,9 +223,9 @@ class MainActivity : Activity() {
    if(reset) { generation++; items.clear(); names.clear(); adapter.notifyDataSetChanged(); loading=false; ended=false }
    if(loading || ended) return
    loading=true
-   val token=generation; val q=search.text.toString(); val start=items.size
+   val token=generation; val q=search.text.toString(); val start=items.size; val cat=selectedCategory
    worker.execute {
-    val batch=store.page(p,s,selectedCategory,q,start)
+    val batch=store.page(p,s,cat,q,start)
     runOnUiThread {
      if(token==generation && list.isAttachedToWindow) {
       items.addAll(batch); names.addAll(batch.map{it.name}); adapter.notifyDataSetChanged()
@@ -225,6 +255,13 @@ class MainActivity : Activity() {
    val cats=runCatching { IptvSource().categories(serverUrl,loginUser,loginPassword,s) }.getOrDefault(emptyMap())
    runOnUiThread { if(category.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values) } }
   }
+  root.addView(button("Refresh "+s){
+   val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u
+   Toast.makeText(this,"Refreshing catalog…",Toast.LENGTH_SHORT).show()
+   worker.execute { val ok=runCatching { if(m3u) IptvSource().syncM3u(store,p,address) else IptvSource().syncXtream(store,p,address,u,pw,s) }.isSuccess
+    runOnUiThread { if(list.isAttachedToWindow) { if(ok) load(true);Toast.makeText(this,if(ok) "Refresh complete" else "Refresh failed; cached content retained",Toast.LENGTH_SHORT).show() } }
+   }
+  })
   root.addView(button("Home"){home()})
   load()
 
