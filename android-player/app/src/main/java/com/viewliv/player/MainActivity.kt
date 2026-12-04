@@ -119,21 +119,34 @@ class MainActivity : Activity() {
  override fun onStart(){super.onStart();refreshHandler.removeCallbacks(refreshTick);refreshHandler.post(refreshTick)}
  private fun home() {
   window.decorView.systemUiVisibility=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
-  closeMulti()
-  savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
-  val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL };scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-  body.addView(TextView(this).apply { text="ViewLiv";textSize=28f;setTextColor(navy) })
-  body.addView(TextView(this).apply { text="Where entertainment lives";setTextColor(navy) })
-  val banner=TextView(this).apply { text="Your entertainment\\nAll in one place".replace("\\n","\n");textSize=28f;setTextColor(Color.WHITE);setPadding(dp(24),dp(32),dp(24),dp(32));background=shape(navy,20) }
+  closeMulti();savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
+  val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+  val shell=LinearLayout(this).apply { orientation=if(wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+  root.addView(shell,LinearLayout.LayoutParams(-1,0,1f))
+  val rail=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(Color.rgb(16,43,54),18) }
+  val railScroll=ScrollView(this);railScroll.addView(rail)
+  shell.addView(railScroll,if(wide) LinearLayout.LayoutParams(dp(174),-1) else LinearLayout.LayoutParams(-1,dp(150)))
+  rail.addView(TextView(this).apply { text="ViewLiv";textSize=26f;setTextColor(Color.WHITE);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(dp(8),dp(6),0,dp(12)) })
+  fun nav(title:String,action:()->Unit) { rail.addView(button(title,action),LinearLayout.LayoutParams(-1,dp(44))) }
+  nav("Live TV"){section="live";browse()}
+  nav("Movies"){section="movies";browse()}
+  nav("TV Series"){section="series";browse()}
+  nav("Favourites"){library(false)}
+  nav("Continue watching"){library(true)}
+  nav("Multiscreen"){multiscreen()}
+  nav("Settings"){settings()}
+  nav("Switch profile"){profiles()}
+  val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0) };scroll.addView(body)
+  shell.addView(scroll,if(wide) LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,0,1f))
+  body.addView(TextView(this).apply { text="Welcome • "+profile;textSize=18f;setTextColor(navy);setPadding(0,0,0,dp(8)) })
+  val banner=TextView(this).apply { text="Where entertainment lives\nYour entertainment, all in one place";textSize=24f;setTextColor(Color.WHITE);setPadding(dp(20),dp(24),dp(20),dp(24));background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(16,43,54),Color.rgb(36,92,92))).apply { cornerRadius=dp(18).toFloat() } }
   body.addView(banner,LinearLayout.LayoutParams(-1,-2))
+  val tiles=LinearLayout(this)
+  body.addView(tiles)
   for((key,title) in listOf("live" to "Live TV","movies" to "Movies","series" to "TV Series")) {
-   body.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(12) })
+   tiles.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(0,dp(70),1f).apply { setMargins(dp(3),dp(12),dp(3),dp(8)) })
   }
-  body.addView(button("Favourites"){library(false)})
   body.addView(button("Continue watching"){library(true)})
-  body.addView(button("Multiscreen"){multiscreen()})
-  body.addView(button("Settings"){settings()})
-  body.addView(button("Switch profile"){profiles()})
  }
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
@@ -152,7 +165,7 @@ class MainActivity : Activity() {
   val last=prefs.getString("last_profile",null)
   if(last!=null && restoreProfile(last)) home() else profiles()
  }
- private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(Color.WHITE); background=shape(terracotta); minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
+ private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(Color.WHITE); background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)).apply { setStroke(dp(3),Color.WHITE) });addState(intArrayOf(android.R.attr.state_pressed),shape(Color.rgb(36,92,92)));addState(intArrayOf(),shape(terracotta)) }; isFocusable=true; minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
  private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(Color.WHITE); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
  private fun label(value: String) = TextView(this).apply { text=value; textSize=24f; setTextColor(navy); setTypeface(null,android.graphics.Typeface.BOLD); setPadding(0,dp(8),0,dp(12)); root.addView(this) }
  private fun profileVault(): java.security.KeyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
