@@ -56,13 +56,14 @@ class MainActivity : Activity() {
     list.setOnItemClickListener { _,_,i,_->section=entries[i].first;val item=entries[i].second;val open={if(resume || section=="live") play(item) else details(item)};if(locked(section,item.category)) authorize(open) else open() }
    } }
   }
+  installChrome(if(resume) "Continue Watching" else "My List",if(resume) "My List" else "Favourites")
  }
  private fun catchUp() {
   applySystemBars();root.removeAllViews();label("Catch-up TV")
   root.addView(TextView(this).apply { text="Choose a channel to see its replayable programmes.";textSize=14f;setTextColor(navy) })
   if(isM3u) {
    root.addView(TextView(this).apply { text="Catch-up requires archive information from an Xtream provider. This M3U playlist does not expose compatible replay data.";textSize=16f;setTextColor(navy);setPadding(0,dp(14),0,dp(14)) })
-   root.addView(button("Home"){home()});return
+   root.addView(button("Home"){home()});installChrome("Catch-up TV","Catch-up");return
   }
   val search=field("Search channels")
   val status=TextView(this).apply { text="Loading channels…";setTextColor(navy) }
@@ -99,6 +100,7 @@ class MainActivity : Activity() {
    override fun afterTextChanged(s:Editable?) {}
   })
   load()
+  installChrome("Catch-up TV","Catch-up")
  }
  private fun favorite(item:CatalogItem)=prefs.getBoolean("fav:"+itemKey(item),false)
  private fun toggleFavorite(item:CatalogItem) {
@@ -127,6 +129,7 @@ class MainActivity : Activity() {
   copy.addView(button(if(section=="series") "Seasons and episodes" else if(prefs.getLong("resume:"+itemKey(item),0)>0) "Resume watching" else "Watch now"){if(item.url.isNotEmpty()) play(item) else openEpisodes(item)})
   copy.addView(button(if(favorite(item)) "Remove favourite" else "Add favourite"){toggleFavorite(item);details(item)})
   copy.addView(button("Back to library"){browse()})
+  installChrome(if(section=="series") "Series details" else "Movie details",if(section=="series") "Series" else "Movies")
  }
 
  private val images=java.util.concurrent.ThreadPoolExecutor(3,3,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(96),java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
@@ -219,7 +222,7 @@ class MainActivity : Activity() {
   nav("Live TV"){section="live";browse()}
   nav("Movies"){section="movies";browse()}
   nav("TV Series"){section="series";browse()}
-  nav("TV Guide"){section="live";browse()}
+  nav("TV Guide"){epgPage()}
   nav("Catch-up"){catchUp()}
   nav("My List"){library(false)}
   nav("Continue watching"){library(true)}
@@ -273,7 +276,7 @@ class MainActivity : Activity() {
    tiles.addView(tile,LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(3),dp(10),dp(3),dp(6)) })
   }
   val shortcuts=LinearLayout(this);body.addView(shortcuts)
-  shortcuts.addView(button("TV Guide"){section="live";browse()},LinearLayout.LayoutParams(0,dp(48),1f))
+  shortcuts.addView(button("TV Guide"){epgPage()},LinearLayout.LayoutParams(0,dp(48),1f))
   shortcuts.addView(button("Favourites"){library(false)},LinearLayout.LayoutParams(0,dp(48),1f))
   val heading=LinearLayout(this);body.addView(heading)
   heading.addView(TextView(this).apply { text="Continue Watching";textSize=19f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD) },LinearLayout.LayoutParams(0,-2,1f))
@@ -290,8 +293,87 @@ class MainActivity : Activity() {
     card.addView(button(item.name){section="movies";if(locked(section,item.category)) authorize{play(item)} else play(item)})
    } }
   }
+  installChrome("Home","Home")
  }
  private val terracotta = Color.rgb(185,79,45)
+ private val teal = Color.rgb(9,45,54)
+ private val gold = Color.rgb(211,144,52)
+ private fun installChrome(title:String,active:String) {
+  // Wrap each functional page in the approved ViewLiv frame while retaining its
+  // existing controls and data views inside the scrollable content area.
+  val old=mutableListOf<View>()
+  for(i in 0 until root.childCount) old.add(root.getChildAt(i))
+  var content=old
+  if(active=="Home" && old.firstOrNull() is LinearLayout) {
+   val shell=old.first() as LinearLayout
+   val bodyScroll=shell.getChildAt(1) as? ScrollView
+   val body=bodyScroll?.getChildAt(0) as? LinearLayout
+   if(body!=null) {
+    if(body.childCount>0) body.removeViewAt(0) // old in-page logo header
+    if(body.childCount>0 && body.getChildAt(0) is LinearLayout && !resources.configuration.orientation.equals(android.content.res.Configuration.ORIENTATION_LANDSCAPE)) body.removeViewAt(0)
+    content= mutableListOf<View>(body)
+   }
+  }
+  root.removeAllViews();root.setPadding(0,0,0,0);root.setBackgroundColor(ivory)
+  val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+  val frame=LinearLayout(this).apply { orientation=if(wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL;setBackgroundColor(ivory) }
+  root.addView(frame,LinearLayout.LayoutParams(-1,-1))
+  val menu=if(title=="Choose Your Profile") listOf("Profiles","Add Profile","Manage Profiles","Settings") else listOf("Home","Live TV","Movies","Series","TV Guide (EPG)","Catch-up","Favourites","My List","Multi-Screen","Settings")
+  val rail=LinearLayout(this).apply { orientation=if(wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL;setPadding(dp(10),dp(10),dp(10),dp(10));setBackgroundColor(teal) }
+  val railScroll:ViewGroup=if(wide) ScrollView(this) else HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false }
+  railScroll.addView(rail)
+  frame.addView(railScroll,if(wide) LinearLayout.LayoutParams(dp(222),-1) else LinearLayout.LayoutParams(-1,dp(68)))
+  if(wide) {
+   val logoRow=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL;orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(6),dp(8),dp(14)) }
+   val logo=ImageView(this).apply { setImageResource(R.drawable.viewliv_logo);scaleType=ImageView.ScaleType.FIT_CENTER }
+   logoRow.addView(logo,LinearLayout.LayoutParams(dp(54),dp(54)))
+   logoRow.addView(TextView(this).apply { text="ViewLiv";textSize=24f;setTextColor(Color.WHITE);setTypeface(null,android.graphics.Typeface.BOLD) })
+   logoRow.addView(TextView(this).apply { text="I P T V   P L A Y E R";textSize=10f;setTextColor(Color.rgb(222,231,226)) })
+   rail.addView(logoRow)
+   val divider=View(this).apply { setBackgroundColor(Color.rgb(117,149,148)) }
+   rail.addView(divider,LinearLayout.LayoutParams(-1,dp(1)).apply { bottomMargin=dp(10) })
+  }
+  menu.forEach { item ->
+   val selected=item==(if(title=="Choose Your Profile") "Profiles" else active)
+   val entry=TextView(this).apply {
+    text=when(item){"Profiles"->"♙   Profiles";"Add Profile"->"＋   Add Profile";"Manage Profiles"->"⚙   Manage Profiles";"Home"->"⌂   Home";"Live TV"->"▣   Live TV";"Movies"->"▰   Movies";"Series"->"▤   Series";"TV Guide (EPG)"->"▦   TV Guide (EPG)";"Catch-up"->"◷   Catch-up";"Favourites"->"♡   Favourites";"My List"->"▱   My List";"Multi-Screen"->"▣   Multi-Screen";else->"⚙   Settings"}
+    textSize=if(wide) 15f else 13f;setTextColor(if(selected) teal else Color.WHITE);gravity=android.view.Gravity.CENTER_VERTICAL
+    setPadding(dp(12),dp(9),dp(12),dp(9));isFocusable=true;isClickable=true
+    background=shape(if(selected) ivory else teal,22)
+    setOnClickListener { when(item){"Profiles"->profiles();"Add Profile"->login();"Manage Profiles"->Toast.makeText(this@MainActivity,"Long press a profile to edit or remove it",Toast.LENGTH_SHORT).show();"Home"->home();"Live TV"->{section="live";browse()};"Movies"->{section="movies";browse()};"Series"->{section="series";browse()};"TV Guide (EPG)"->epgPage();"Catch-up"->catchUp();"Favourites"->library(false);"My List"->library(false);"Multi-Screen"->multiscreen();else->settings()} }
+   }
+   rail.addView(entry,LinearLayout.LayoutParams(if(wide) -1 else -2,dp(46)).apply { bottomMargin=dp(4);if(!wide) setMargins(dp(4),0,dp(4),0) })
+  }
+  val main=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(if(wide) 18 else 12),dp(8),dp(if(wide) 18 else 12),dp(8));setBackgroundColor(ivory) }
+  frame.addView(main,if(wide) LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,0,1f))
+  val top=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(4),dp(3),dp(4),dp(8)) }
+  main.addView(top,LinearLayout.LayoutParams(-1,dp(54)))
+  val heading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=android.view.Gravity.CENTER_VERTICAL }
+  top.addView(heading,LinearLayout.LayoutParams(0,-1,1f))
+  heading.addView(TextView(this).apply { text=if(active=="Home") "Where entertainment lives." else title;textSize=if(wide) 22f else 18f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD);maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END })
+  if(active!="Home") heading.addView(TextView(this).apply { text=title; textSize=11f;setTextColor(navy);alpha=.78f;maxLines=1 })
+  for((txt,act) in listOf("⌕" to {section="movies";browse()},"⟳" to {refreshCurrent()},"⚙" to {settings()},"●" to {profiles()})) {
+   top.addView(TextView(this).apply { text=txt;textSize=22f;gravity=android.view.Gravity.CENTER;setTextColor(navy);background=shape(Color.rgb(238,218,194),28);isFocusable=true;setOnClickListener{act()} },LinearLayout.LayoutParams(dp(42),dp(42)).apply { marginStart=dp(4) })
+  }
+  val clock=TextView(this).apply { text=java.text.SimpleDateFormat("h:mm a",java.util.Locale.getDefault()).format(java.util.Date())+"\n"+java.text.SimpleDateFormat("EEE, d MMM",java.util.Locale.getDefault()).format(java.util.Date());textSize=11f;setTextColor(navy);gravity=android.view.Gravity.CENTER;setPadding(dp(8),0,0,0) }
+  top.addView(clock)
+  val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(2),dp(3),dp(2),dp(14)) }
+  if(active=="Home") {
+   val scroller=ScrollView(this).apply { isFillViewport=false;isVerticalScrollBarEnabled=false }
+   scroller.addView(body);main.addView(scroller,LinearLayout.LayoutParams(-1,0,1f))
+  } else main.addView(body,LinearLayout.LayoutParams(-1,0,1f))
+  for(v in content) {
+   if(v is TextView && body.childCount==0) continue // legacy page heading is now in the toolbar
+   if(v.parent is ViewGroup) (v.parent as ViewGroup).removeView(v)
+   val lp=v.layoutParams as? LinearLayout.LayoutParams
+   body.addView(v,lp ?: LinearLayout.LayoutParams(-1,-2))
+  }
+ }
+ private fun refreshCurrent() {
+  val p=profile;val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u;val s=section
+  Toast.makeText(this,"Refreshing "+s+"…",Toast.LENGTH_SHORT).show()
+  worker.execute { val ok=runCatching { if(m3u) IptvSource().syncM3u(store,p,address) else IptvSource().syncXtream(store,p,address,u,pw,s) }.isSuccess;runOnUiThread { Toast.makeText(this,if(ok) "Refresh complete" else "Refresh failed; cached content retained",Toast.LENGTH_SHORT).show() } }
+ }
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
  private fun shape(color:Int, radius:Int=14) = GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
  private val darkTheme get()=prefs.getBoolean("dark_theme",false)
@@ -311,7 +393,7 @@ class MainActivity : Activity() {
   val last=prefs.getString("last_profile",null)
   if(last!=null && restoreProfile(last)) home() else profiles()
  }
- private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(Color.WHITE); background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)).apply { setStroke(dp(3),Color.WHITE) });addState(intArrayOf(android.R.attr.state_pressed),shape(Color.rgb(36,92,92)));addState(intArrayOf(),shape(terracotta)) }; isFocusable=true; minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
+ private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(navy); background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(238,218,194)).apply { setStroke(dp(2),terracotta) });addState(intArrayOf(android.R.attr.state_pressed),shape(Color.rgb(36,92,92)));addState(intArrayOf(),shape(Color.rgb(250,241,229))) }; isFocusable=true; minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
  private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setHintTextColor(if(darkTheme) Color.LTGRAY else Color.DKGRAY); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(surface); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
  private fun label(value: String) = TextView(this).apply { text=value; textSize=24f; setTextColor(navy); setTypeface(null,android.graphics.Typeface.BOLD); setPadding(0,dp(8),0,dp(12)); root.addView(this) }
  private fun profileVault(): java.security.KeyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -342,15 +424,28 @@ class MainActivity : Activity() {
   applySystemBars()
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   label("Your profiles")
-  val scroll=ScrollView(this)
-  val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+  val scroll=ScrollView(this);val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(24),dp(4),dp(12)) }
   scroll.addView(entries);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-  for(p in prefs.all.keys.filter{it.startsWith("profile:")}.map{it.removePrefix("profile:")}.sorted()) {
-   entries.addView(button(p){if(restoreProfile(p)) home() else Toast.makeText(this,"Unable to restore profile",Toast.LENGTH_SHORT).show()})
-   entries.addView(button("Edit "+p){if(restoreProfile(p)) login(true)})
-   entries.addView(button("Remove "+p){android.app.AlertDialog.Builder(this).setMessage("Remove saved login for "+p+"? Cached content is retained.").setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->prefs.edit().remove("profile:"+p).apply();profiles()}.show()})
+  entries.addView(TextView(this).apply { text="Choose Your Profile";textSize=30f;gravity=android.view.Gravity.CENTER;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(0,dp(8),0,dp(4)) })
+  entries.addView(TextView(this).apply { text="Select a profile to continue";textSize=16f;gravity=android.view.Gravity.CENTER;setTextColor(navy);alpha=.8f;setPadding(0,0,0,dp(24)) })
+  val names=prefs.all.keys.filter{it.startsWith("profile:")}.map{it.removePrefix("profile:")}.sorted()
+  val colors=listOf(terracotta,Color.rgb(20,105,103),gold,Color.rgb(18,54,73))
+  val columns=if(wide) 4 else 2
+  var row:LinearLayout?=null
+  for((index,p) in names.withIndex()) {
+   if(index%columns==0){row=LinearLayout(this);entries.addView(row,LinearLayout.LayoutParams(-1,dp(190)).apply { bottomMargin=dp(10) })}
+   val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=android.view.Gravity.CENTER;background=shape(colors[index%colors.size],22);isFocusable=true;isClickable=true;setOnClickListener{if(restoreProfile(p))home() else Toast.makeText(this@MainActivity,"Unable to restore profile",Toast.LENGTH_SHORT).show()};setOnLongClickListener{android.app.AlertDialog.Builder(this@MainActivity).setTitle(p).setItems(arrayOf("Edit profile","Remove profile")){_,action->if(action==0){if(restoreProfile(p))login(true)}else android.app.AlertDialog.Builder(this@MainActivity).setMessage("Remove saved login for $p? Cached content is retained.").setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->prefs.edit().remove("profile:$p").apply();profiles()}.show()}.show();true} }
+   card.addView(TextView(this).apply { text=if(index==0) "♙" else "♟";textSize=44f;setTextColor(Color.WHITE);gravity=android.view.Gravity.CENTER;background=shape(Color.argb(38,255,255,255),40) },LinearLayout.LayoutParams(dp(74),dp(74)))
+   card.addView(TextView(this).apply { text=p;textSize=19f;setTextColor(Color.WHITE);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(0,dp(8),0,0) })
+   row!!.addView(card,LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(dp(6),dp(4),dp(6),dp(4)) })
   }
-  root.addView(button("Add profile"){login()})
+  if(names.size%columns!=0){for(i in names.size%columns until columns) row?.addView(View(this),LinearLayout.LayoutParams(0,1,1f))}
+  val actions=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER }
+  entries.addView(actions,LinearLayout.LayoutParams(-1,dp(62)).apply { topMargin=dp(12) })
+  actions.addView(button("＋  Add Profile"){login()})
+  actions.addView(button("✎  Manage Profiles"){Toast.makeText(this,"Long press a profile to edit or remove it",Toast.LENGTH_SHORT).show()})
+  installChrome("Choose Your Profile","Home")
  }
  private fun login(edit:Boolean=false) {
   applySystemBars()
@@ -385,6 +480,7 @@ class MainActivity : Activity() {
   val form=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
   while(root.childCount>0) { val child=root.getChildAt(0);root.removeViewAt(0);form.addView(child) }
   val scroll=ScrollView(this);scroll.addView(form);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  installChrome(if(edit) "Edit Profile" else "Add Profile","Home")
  }
  private fun supportsPreview()=section=="live" && resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
  private fun browse() {
@@ -513,7 +609,7 @@ class MainActivity : Activity() {
   })
   root.addView(button("Home"){home()})
   load()
-
+  installChrome(if(s=="live") "Live TV" else if(s=="series") "Series" else "Movies",if(s=="series") "Series" else if(s=="movies") "Movies" else "Live TV")
  }
  private fun openEpisodes(item:CatalogItem) {
   applySystemBars()
@@ -532,6 +628,7 @@ class MainActivity : Activity() {
     list.setOnItemClickListener { _,_,position,_ -> play(episodes[position]) }
    } }
   }
+  installChrome("Episodes","Series")
  }
  private val extraPlayers=mutableListOf<ExoPlayer>()
  private fun closeMulti(){extraPlayers.forEach{it.release()};extraPlayers.clear()}
@@ -540,7 +637,7 @@ class MainActivity : Activity() {
   savePosition();playingKey=null;player?.release();player=null;closeMulti()
   root.removeAllViews();label("Multiscreen • select up to four channels")
   val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-  root.addView(grid,LinearLayout.LayoutParams(-1,0,1f))
+  root.addView(grid,LinearLayout.LayoutParams(-1,dp((resources.configuration.screenHeightDp-210).coerceAtLeast(300))))
   val p=profile
   val slots=mutableListOf<PlayerView>()
   for(rowIndex in 0..1) {
@@ -572,6 +669,7 @@ class MainActivity : Activity() {
    }
   }
   root.addView(button("Home"){closeMulti();home()})
+  installChrome("Multi-Screen","Multi-Screen")
  }
  private fun pinHash(pin:String):String {
   val salt=prefs.getString("pin_salt:"+profile,"") ?: ""
@@ -599,6 +697,58 @@ class MainActivity : Activity() {
     } else Toast.makeText(this,"Use 4–8 digits",Toast.LENGTH_SHORT).show()
    }.show()
   }
+ }
+ private fun epgPage() {
+  applySystemBars();section="live";root.removeAllViews();label("TV Guide (EPG)")
+  val dateBar=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(Color.rgb(250,241,229),18) }
+  dateBar.addView(TextView(this).apply { text="▦  Electronic Programme Guide";textSize=18f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD) },LinearLayout.LayoutParams(0,-2,1f))
+  dateBar.addView(button("Today"){Toast.makeText(this,"Showing today's guide",Toast.LENGTH_SHORT).show()})
+  root.addView(dateBar)
+  val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+  val columns=LinearLayout(this).apply { orientation=if(wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
+  root.addView(columns,LinearLayout.LayoutParams(-1,dp((resources.configuration.screenHeightDp-190).coerceAtLeast(260))))
+  val channels=ListView(this).apply { dividerHeight=dp(1);background=shape(Color.rgb(250,241,229),14) }
+  val programmes=ListView(this).apply { dividerHeight=dp(1);background=shape(Color.rgb(250,241,229),14) }
+  val selected=TextView(this).apply { text="Select a channel";textSize=18f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(dp(12),dp(10),dp(12),dp(10)) }
+  if(wide) {
+   columns.addView(channels,LinearLayout.LayoutParams(dp(260),-1).apply { marginEnd=dp(8) })
+   val right=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+   columns.addView(right,LinearLayout.LayoutParams(0,-1,1f));right.addView(selected);right.addView(programmes,LinearLayout.LayoutParams(-1,0,1f))
+  } else {
+   columns.addView(channels,LinearLayout.LayoutParams(-1,dp(190)).apply { bottomMargin=dp(8) })
+   columns.addView(selected);columns.addView(programmes,LinearLayout.LayoutParams(-1,0,1f))
+  }
+  programmes.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,listOf(if(isM3u) "This playlist does not include programme guide data." else "Choose a channel to view its schedule."))
+  val address=serverUrl;val u=loginUser;val pw=loginPassword;val p=profile
+  worker.execute {
+   val items=runCatching { store.page(p,"live",null,"",0,180) }.getOrDefault(emptyList())
+   runOnUiThread { if(channels.isAttachedToWindow) {
+    channels.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,items.map{it.name})
+    channels.setOnItemClickListener { _,_,index,_ ->
+     val item=items[index];selected.text=item.name+"   •   Programme Schedule"
+     if(isM3u) { programmes.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,listOf("Guide data is unavailable for this M3U playlist."));return@setOnItemClickListener }
+     programmes.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,listOf("Loading schedule…"))
+     guideExecutor.execute {
+      val rows=runCatching { IptvSource().fullGuide(address,u,pw,item.id) }.getOrDefault(emptyList())
+      runOnUiThread { if(programmes.isAttachedToWindow) {
+       val titles=rows.map { it.start+" – "+it.end+"\n"+it.title+(if(it.archive && it.minutes in 1..1440) "   • Replay available" else "") }
+       programmes.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,titles.ifEmpty{listOf("No programme information available from this provider.")})
+       programmes.setOnItemClickListener { _,_,programIndex,_ -> if(programIndex in rows.indices) {
+        val itemProgram=rows[programIndex]
+        val detail=android.app.AlertDialog.Builder(this).setTitle(itemProgram.title).setMessage(itemProgram.start+" – "+itemProgram.end+"\n\n"+itemProgram.description).setNegativeButton("Close",null)
+        if(itemProgram.archive && itemProgram.minutes in 1..1440) detail.setPositiveButton("Replay"){_,_->
+         val archive=runCatching { IptvSource().archiveUrl(address,u,pw,item.id,itemProgram) }.getOrNull()
+         if(archive==null) Toast.makeText(this,"Replay unavailable",Toast.LENGTH_SHORT).show() else { val action={play(item.copy(id=item.id+"@"+itemProgram.start,name=itemProgram.title,url=archive));Unit};if(locked("live",item.category))authorize(action)else action() }
+        }
+        detail.show()
+       } }
+      } }
+     }
+    }
+    if(items.isNotEmpty()) channels.post { if(channels.isAttachedToWindow) channels.performItemClick(channels.getChildAt(0),0,channels.adapter.getItemId(0)) }
+   } }
+  }
+  installChrome("TV Guide (EPG)","TV Guide (EPG)")
  }
  private fun guide(item:CatalogItem) {
   applySystemBars()
@@ -634,18 +784,33 @@ class MainActivity : Activity() {
  private fun settings() {
   applySystemBars()
   root.removeAllViews();label("Settings")
-  val scroll=ScrollView(this);val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  val scroll=ScrollView(this);val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(4),dp(4),dp(12)) }
   scroll.addView(entries);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-  entries.addView(Switch(this).apply { text="Dark appearance";setTextColor(navy);isChecked=darkTheme;setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("dark_theme",enabled).apply();recreate()} })
-  entries.addView(button("Screen orientation: "+prefs.getString("orientation","Landscape")){
+  val wide=resources.configuration.screenWidthDp>resources.configuration.screenHeightDp
+  var row:LinearLayout?=null;var inRow=0
+  fun card(title:String,subtitle:String,control:View,action:(()->Unit)?=null) {
+   if(row==null || inRow>=(if(wide)2 else 1)){row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL };entries.addView(row,LinearLayout.LayoutParams(-1,dp(122)).apply { bottomMargin=dp(8) });inRow=0}
+   val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(10),dp(12),dp(8));background=shape(Color.rgb(250,241,229),16) }
+   panel.addView(TextView(this).apply { text=title;textSize=17f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD);maxLines=1 })
+   panel.addView(TextView(this).apply { text=subtitle;textSize=12f;setTextColor(navy);alpha=.8f;maxLines=2;setPadding(0,dp(2),0,dp(2)) },LinearLayout.LayoutParams(-1,0,1f))
+   if(control.parent is ViewGroup) (control.parent as ViewGroup).removeView(control)
+   if(action!=null) control.setOnClickListener{action()}
+   panel.addView(control,LinearLayout.LayoutParams(-1,dp(42)))
+   row!!.addView(panel,LinearLayout.LayoutParams(0,-1,1f).apply { setMargins(dp(4),dp(2),dp(4),dp(2)) });inRow++
+  }
+  fun orientationDialog(){
    val options=arrayOf("Landscape","Portrait","Automatic")
    android.app.AlertDialog.Builder(this).setTitle("Screen orientation (phones and tablets)").setSingleChoiceItems(options,options.indexOf(prefs.getString("orientation","Landscape"))){d,i->prefs.edit().putString("orientation",options[i]).apply();d.dismiss();applyOrientation();settings()}.setNegativeButton("Cancel",null).show()
-  })
-  entries.addView(Switch(this).apply { text="Automatic refresh every 24 hours";isChecked=prefs.getBoolean("auto_refresh",true);setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("auto_refresh",enabled).apply();if(enabled) autoRefresh()} })
-  entries.addView(button("Parental PIN"){parentalSettings()})
-  entries.addView(button("Manage profiles"){profiles()})
-  entries.addView(button("Clear artwork cache"){artCache.evictAll();artDiskDir.listFiles()?.forEach{it.delete()};Toast.makeText(this,"Artwork cache cleared",Toast.LENGTH_SHORT).show()})
-  entries.addView(button("Refresh subscription"){
+  }
+  val orientationButton=button("Change"){orientationDialog()}
+  card("Display","Orientation: "+prefs.getString("orientation","Landscape"),orientationButton)
+  val themeSwitch=Switch(this).apply { text=if(darkTheme) "Dark theme on" else "Light theme on";setTextColor(navy);isChecked=darkTheme;setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("dark_theme",enabled).apply();recreate()} }
+  card("Appearance","Choose the app colour theme",themeSwitch)
+  val autoSwitch=Switch(this).apply { text="Refresh every 24h";setTextColor(navy);isChecked=prefs.getBoolean("auto_refresh",true);setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("auto_refresh",enabled).apply();if(enabled)autoRefresh()} }
+  card("Auto Update","Keep playlist data current",autoSwitch)
+  card("Parental Control","Set a PIN and lock categories",button("Set PIN"){parentalSettings()})
+  card("Profiles","Add, edit, or switch profiles",button("Manage"){profiles()})
+  card("Channel Options","Update this profile's content",button("Refresh now"){
    val p=profile;val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u
    worker.execute {
     val ok=runCatching { if(m3u) IptvSource().syncM3u(store,p,address) else for(s in listOf("live","movies","series")) IptvSource().syncXtream(store,p,address,u,pw,s) }.isSuccess
@@ -653,8 +818,9 @@ class MainActivity : Activity() {
    }
    Toast.makeText(this,"Refreshing in background",Toast.LENGTH_SHORT).show()
   })
-  entries.addView(button("Privacy"){android.app.AlertDialog.Builder(this).setTitle("Privacy").setMessage("ViewLiv plays user-provided playlists. HTTP connections are unencrypted. Saved profile logins are encrypted on this device.").setPositiveButton("Close",null).show()})
-  root.addView(button("Home"){home()})
+  card("About","App version and privacy",button("View info"){android.app.AlertDialog.Builder(this).setTitle("ViewLiv IPTV Player").setMessage("ViewLiv plays user-provided playlists. Saved profile logins are encrypted on this device.").setPositiveButton("Close",null).show()})
+  card("Artwork Cache","Clear locally stored posters",button("Clear cache"){artCache.evictAll();artDiskDir.listFiles()?.forEach{it.delete()};Toast.makeText(this,"Artwork cache cleared",Toast.LENGTH_SHORT).show()})
+  installChrome("Settings","Settings")
  }
  private fun chooseTrack(type:Int) {
   val ep=player ?: return
