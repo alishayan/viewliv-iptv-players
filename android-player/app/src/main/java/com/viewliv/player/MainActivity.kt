@@ -292,12 +292,13 @@ class MainActivity : Activity() {
   root.addView(nav)
   val category=Spinner(this)
   val categoryRail=ListView(this).apply { dividerHeight=dp(3);choiceMode=ListView.CHOICE_MODE_SINGLE }
-  if(!supportsPreview()) root.addView(category)
+  val categoryTabs=LinearLayout(this)
+  if(!supportsPreview()) { val strip=HorizontalScrollView(this);strip.addView(categoryTabs);root.addView(strip) }
   var categoryIds=listOf<String?>(null)
   var selectedCategory:String?=null
   category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories"))
   val search=field("Search by name")
-  val list:AbsListView=if(section=="live") ListView(this) else GridView(this).apply { numColumns=if(resources.configuration.screenWidthDp>=600) 5 else 2; horizontalSpacing=dp(8);verticalSpacing=dp(8);stretchMode=GridView.STRETCH_COLUMN_WIDTH }
+  val list:AbsListView=if(section=="live") ListView(this) else GridView(this).apply { numColumns=GridView.AUTO_FIT;columnWidth=dp(112); horizontalSpacing=dp(8);verticalSpacing=dp(8);stretchMode=GridView.STRETCH_COLUMN_WIDTH }
   val wideLive=supportsPreview()
   val preview=PlayerView(this).apply { useController=false;keepScreenOn=true }
   val previewTitle=TextView(this).apply { text="Select a channel";textSize=18f;setTextColor(navy) }
@@ -337,7 +338,7 @@ class MainActivity : Activity() {
    override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
     val item=items[position]
     val card=LinearLayout(this@MainActivity).apply { orientation=if(s=="live") LinearLayout.HORIZONTAL else LinearLayout.VERTICAL;setPadding(dp(8),dp(8),dp(8),dp(8));background=shape(surface) }
-    val art=ImageView(this@MainActivity).apply { scaleType=ImageView.ScaleType.FIT_CENTER;setBackgroundColor(Color.rgb(16,43,54)) }
+    val art=ImageView(this@MainActivity).apply { scaleType=if(s=="live") ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.rgb(16,43,54)) }
     card.addView(art,if(s=="live") LinearLayout.LayoutParams(dp(56),dp(48)) else LinearLayout.LayoutParams(-1,dp(180)))
     artwork(art,item.logo)
     card.addView(TextView(this@MainActivity).apply { text=item.name;setTextColor(navy);textSize=15f;maxLines=2;setPadding(dp(8),dp(8),dp(4),dp(8)) })
@@ -361,6 +362,11 @@ class MainActivity : Activity() {
     }
    }
   }
+  fun renderTabs(labels:List<String>) {
+   categoryTabs.removeAllViews()
+   labels.forEachIndexed { i,title -> val tab=button(title){selectedCategory=categoryIds.getOrNull(i);load(true)};categoryTabs.addView(tab);tab.setOnLongClickListener { val cat=categoryIds.getOrNull(i);if(cat!=null && prefs.getString("pin:"+p,null)!=null) authorize { val key="locked:"+p+"|"+s+"|"+cat;prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply() };true } }
+  }
+  renderTabs(listOf("All categories"))
   categoryRail.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,listOf("All categories"))
   categoryRail.setOnItemClickListener { _,_,i,_->selectedCategory=categoryIds.getOrNull(i);load(true) }
   categoryRail.setOnItemLongClickListener { _,_,i,_->val cat=categoryIds.getOrNull(i);if(cat!=null && prefs.getString("pin:"+p,null)!=null) authorize { val key="locked:"+p+"|"+s+"|"+cat;prefs.edit().putBoolean(key,!prefs.getBoolean(key,false)).apply() };true }
@@ -388,7 +394,7 @@ class MainActivity : Activity() {
   }
   if(!isM3u && serverUrl.isNotBlank()) worker.execute {
    val cats=runCatching { IptvSource().categories(serverUrl,loginUser,loginPassword,s) }.getOrDefault(emptyMap())
-   runOnUiThread { if(category.isAttachedToWindow || categoryRail.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values);categoryRail.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,listOf("All categories")+cats.values) } }
+   runOnUiThread { if(category.isAttachedToWindow || categoryRail.isAttachedToWindow) { categoryIds=listOf<String?>(null)+cats.keys; category.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("All categories")+cats.values);categoryRail.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_activated_1,listOf("All categories")+cats.values);renderTabs(listOf("All categories")+cats.values) } }
   }
   root.addView(button("Refresh "+s){
    val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u
