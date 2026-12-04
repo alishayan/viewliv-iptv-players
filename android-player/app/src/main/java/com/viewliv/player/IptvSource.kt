@@ -9,7 +9,7 @@ import java.net.URL
 class IptvSource {
     private fun <T> request(address: String, consume: (InputStream) -> T): T {
         val url = URL(address)
-        require(url.protocol == "https") { "HTTPS required" }
+        require(url.protocol == "https" || url.protocol == "http") { "HTTP or HTTPS required" }
         val connection = url.openConnection() as HttpURLConnection
         connection.connectTimeout = 15000
         connection.readTimeout = 45000
@@ -73,7 +73,7 @@ class IptvSource {
                             name = value.substringAfterLast(',').trim()
                             group = fields["group-title"].orEmpty()
                             logo = fields["tvg-logo"].orEmpty()
-                        } else if(value.startsWith("https://") && name.isNotBlank()) {
+                        } else if((value.startsWith("https://", true) || value.startsWith("http://", true)) && name.isNotBlank()) {
                             val id = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
                             yield(CatalogItem(id,name,group,value,logo))
                             name = ""; group = ""; logo = ""
