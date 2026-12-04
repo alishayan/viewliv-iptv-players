@@ -70,7 +70,7 @@ class MainActivity : Activity() {
   for((key,title) in listOf("live" to "Live TV","movies" to "Movies","series" to "TV Series")) {
    root.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(-1,dp(64)).apply { topMargin=dp(12) })
   }
-  root.addView(button("Switch profile"){login()})
+  root.addView(button("Switch profile"){profiles()})
  }
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
@@ -85,12 +85,50 @@ class MainActivity : Activity() {
   root.setOnApplyWindowInsetsListener { v, i -> v.setPadding(dp(16)+i.systemWindowInsetLeft,dp(12)+i.systemWindowInsetTop,dp(16)+i.systemWindowInsetRight,dp(12)+i.systemWindowInsetBottom); i }
   window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
   root.requestApplyInsets()
-  login()
+  val last=prefs.getString("last_profile",null)
+  if(last!=null && restoreProfile(last)) home() else profiles()
  }
  private fun button(label: String, action: () -> Unit) = Button(this).apply { text=label; isAllCaps=false; setTextColor(Color.WHITE); background=shape(terracotta); minHeight=dp(48); layoutParams=LinearLayout.LayoutParams(-2,-2).apply { setMargins(dp(3),dp(5),dp(3),dp(5)) }; setOnClickListener { action() } }
  private fun field(hintText: String) = EditText(this).apply { hint=hintText; setSingleLine(true); setTextColor(navy); setPadding(dp(14),dp(12),dp(14),dp(12)); background=shape(Color.WHITE); root.addView(this,LinearLayout.LayoutParams(-1,-2).apply { bottomMargin=dp(10) }) }
  private fun label(value: String) = TextView(this).apply { text=value; textSize=24f; setTextColor(navy); setTypeface(null,android.graphics.Typeface.BOLD); setPadding(0,dp(8),0,dp(12)); root.addView(this) }
- private fun login() {
+ private fun profileVault(): java.security.KeyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+ private fun profileKey(): javax.crypto.SecretKey {
+  val vault=profileVault()
+  (vault.getKey("viewliv_profiles",null) as? javax.crypto.SecretKey)?.let { return it }
+  return javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore").apply {
+   init(android.security.keystore.KeyGenParameterSpec.Builder("viewliv_profiles",android.security.keystore.KeyProperties.PURPOSE_ENCRYPT or android.security.keystore.KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
+  }.generateKey()
+ }
+ private fun saveProfile(p:String,address:String,u:String,pw:String,m3u:Boolean) {
+  val cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+  cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,profileKey())
+  val data=org.json.JSONArray().put(address).put(u).put(pw).put(m3u).toString().toByteArray(Charsets.UTF_8)
+  val enc=android.util.Base64.encodeToString(cipher.iv+cipher.doFinal(data),android.util.Base64.NO_WRAP)
+  prefs.edit().putString("profile:"+p,enc).putString("last_profile",p).apply()
+ }
+ private fun restoreProfile(p:String):Boolean = runCatching {
+  val raw=android.util.Base64.decode(prefs.getString("profile:"+p,null) ?: return false,android.util.Base64.NO_WRAP)
+  val cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+  cipher.init(javax.crypto.Cipher.DECRYPT_MODE,profileKey(),javax.crypto.spec.GCMParameterSpec(128,raw.copyOfRange(0,12)))
+  val a=org.json.JSONArray(String(cipher.doFinal(raw.copyOfRange(12,raw.size)),Charsets.UTF_8))
+  profile=p;serverUrl=a.getString(0);loginUser=a.getString(1);loginPassword=a.getString(2);isM3u=a.getBoolean(3)
+  prefs.edit().putString("last_profile",p).apply()
+  true
+ }.getOrDefault(false)
+ private fun profiles() {
+  savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
+  label("Your profiles")
+  val scroll=ScrollView(this)
+  val entries=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+  scroll.addView(entries);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
+  for(p in prefs.all.keys.filter{it.startsWith("profile:")}.map{it.removePrefix("profile:")}.sorted()) {
+   entries.addView(button(p){if(restoreProfile(p)) home() else Toast.makeText(this,"Unable to restore profile",Toast.LENGTH_SHORT).show()})
+   entries.addView(button("Edit "+p){if(restoreProfile(p)) login(true)})
+   entries.addView(button("Remove "+p){android.app.AlertDialog.Builder(this).setMessage("Remove saved login for "+p+"? Cached content is retained.").setNegativeButton("Cancel",null).setPositiveButton("Remove"){_,_->prefs.edit().remove("profile:"+p).apply();profiles()}.show()})
+  }
+  root.addView(button("Add profile"){login()})
+ }
+ private fun login(edit:Boolean=false) {
   player?.release(); player=null; root.removeAllViews()
   label("ViewLiv")
   label("Welcome to your entertainment")
@@ -98,6 +136,7 @@ class MainActivity : Activity() {
   val server=field("Server URL or M3U URL")
   val user=field("Username")
   val pass=field("Password").apply { inputType=129 }
+  if(edit) { name.setText(profile);server.setText(serverUrl);user.setText(loginUser);pass.setText(loginPassword) }
   val status=label("")
   fun connect(m3u:Boolean) {
    val p=name.text.toString().trim(); val address=server.text.toString().trim(); val u=user.text.toString(); val pw=pass.text.toString()
@@ -107,6 +146,7 @@ class MainActivity : Activity() {
     try {
      if(m3u) IptvSource().syncM3u(store,p,address)
      else IptvSource().syncXtream(store,p,address,u,pw,"live")
+     runCatching { saveProfile(p,address,u,pw,m3u) }
      runOnUiThread { section="live"; offset=0; home() }
      if(!m3u) for(s in listOf("movies","series")) try { IptvSource().syncXtream(store,p,address,u,pw,s) } catch(_:Exception) {}
     } catch(_:Exception) { runOnUiThread { status.text="Connection failed. Check server and credentials." } }
@@ -114,7 +154,7 @@ class MainActivity : Activity() {
   }
   root.addView(button("Connect Xtream Codes"){connect(false)})
   root.addView(button("Import M3U URL"){connect(true)})
-  root.addView(button("Open cached profile"){profile=name.text.toString().trim();offset=0;home()})
+  root.addView(button("Saved profiles"){profiles()})
  }
  private fun browse() {
   player?.release();player=null;root.removeAllViews()
