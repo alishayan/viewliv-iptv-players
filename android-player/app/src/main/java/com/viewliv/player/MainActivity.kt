@@ -51,7 +51,7 @@ class MainActivity : Activity() {
    runOnUiThread { if(list.isAttachedToWindow) {
     list.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,entries.map{it.second.name})
     if(entries.isEmpty()) Toast.makeText(this,"No saved catalog items",Toast.LENGTH_SHORT).show()
-    list.setOnItemClickListener { _,_,i,_->section=entries[i].first;val item=entries[i].second;if(resume || section=="live") play(item) else details(item) }
+    list.setOnItemClickListener { _,_,i,_->section=entries[i].first;val item=entries[i].second;val open={if(resume || section=="live") play(item) else details(item)};if(locked(section,item.category)) authorize(open) else open() }
    } }
   }
  }
@@ -272,7 +272,7 @@ class MainActivity : Activity() {
     }
    }
   }
-  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; if(s=="live") play(item) else details(item) }
+  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; val open={if(s=="live") play(item) else details(item)};if(locked(s,item.category)) authorize(open) else open() }
   list.setOnItemLongClickListener { _,_,position,_ -> toggleFavorite(items[position]);true }
   list.setOnScrollListener(object:AbsListView.OnScrollListener {
    override fun onScrollStateChanged(v:AbsListView?, state:Int) {}
@@ -285,6 +285,11 @@ class MainActivity : Activity() {
    override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { handler.removeCallbacks(searchTask); handler.postDelayed(searchTask,250) }
    override fun afterTextChanged(s:Editable?) {}
   })
+  category.setOnLongClickListener {
+   val cat=selectedCategory
+   if(cat==null || prefs.getString("pin:"+profile,null)==null) Toast.makeText(this,"Set a PIN and select a specific category first",Toast.LENGTH_SHORT).show()
+   else authorize { val key="locked:"+p+"|"+s+"|"+cat;val value=!prefs.getBoolean(key,false);prefs.edit().putBoolean(key,value).apply();Toast.makeText(this,if(value) "Category locked" else "Category unlocked",Toast.LENGTH_SHORT).show() };true
+  }
   category.onItemSelectedListener=object:android.widget.AdapterView.OnItemSelectedListener {
    override fun onNothingSelected(parent:android.widget.AdapterView<*>?) {}
    override fun onItemSelected(parent:android.widget.AdapterView<*>?,view:View?,position:Int,id:Long) { selectedCategory=categoryIds.getOrNull(position); load(true) }
@@ -342,7 +347,7 @@ class MainActivity : Activity() {
      android.app.AlertDialog.Builder(this).setTitle("Find channel").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search"){_,_->
       val query=input.text.toString()
       worker.execute {
-       val channels=store.page(p,"live",null,query,0,100)
+       val channels=store.page(p,"live",null,query,0,100).filterNot{locked("live",it.category)}
        runOnUiThread { if(view.isAttachedToWindow) {
         android.app.AlertDialog.Builder(this).setTitle("Choose channel").setItems(channels.map{it.name}.toTypedArray()){_,i->
          val old=view.player as? ExoPlayer
@@ -359,6 +364,33 @@ class MainActivity : Activity() {
    }
   }
   root.addView(button("Home"){closeMulti();home()})
+ }
+ private fun pinHash(pin:String):String {
+  val salt=prefs.getString("pin_salt:"+profile,"") ?: ""
+  return android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest((salt+pin).toByteArray()),android.util.Base64.NO_WRAP)
+ }
+ private fun authorize(action:()->Unit) {
+  val hash=prefs.getString("pin:"+profile,null)
+  if(hash==null){action();return}
+  val input=EditText(this).apply { inputType=18;hint="Enter PIN" }
+  android.app.AlertDialog.Builder(this).setTitle("Parental controls").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Unlock"){_,_->
+   if(pinHash(input.text.toString())==hash) action() else Toast.makeText(this,"Incorrect PIN",Toast.LENGTH_SHORT).show()
+  }.show()
+ }
+ private fun locked(s:String,category:String)=prefs.getBoolean("locked:"+profile+"|"+s+"|"+category,false)
+ private fun parentalSettings() {
+  authorize {
+   val input=EditText(this).apply { inputType=18;hint="New PIN (4–8 digits)" }
+   android.app.AlertDialog.Builder(this).setTitle("Set or change parental PIN").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
+    val pin=input.text.toString()
+    if(pin.length in 4..8 && pin.all{it.isDigit()}) {
+     val salt=ByteArray(16);java.security.SecureRandom().nextBytes(salt)
+     prefs.edit().putString("pin_salt:"+profile,android.util.Base64.encodeToString(salt,android.util.Base64.NO_WRAP)).apply()
+     prefs.edit().putString("pin:"+profile,pinHash(pin)).apply()
+     Toast.makeText(this,"PIN saved. Long press a category selector to lock or unlock it.",Toast.LENGTH_LONG).show()
+    } else Toast.makeText(this,"Use 4–8 digits",Toast.LENGTH_SHORT).show()
+   }.show()
+  }
  }
  private fun guide(item:CatalogItem) {
   val dialog=android.app.AlertDialog.Builder(this).setTitle(item.name+" • TV guide").setMessage("Loading programme information…").setPositiveButton("Close",null).create()
@@ -378,6 +410,7 @@ class MainActivity : Activity() {
    android.app.AlertDialog.Builder(this).setTitle("Screen orientation (phones and tablets)").setSingleChoiceItems(options,options.indexOf(prefs.getString("orientation","Landscape"))){d,i->prefs.edit().putString("orientation",options[i]).apply();d.dismiss();applyOrientation();settings()}.setNegativeButton("Cancel",null).show()
   })
   entries.addView(Switch(this).apply { text="Automatic refresh every 24 hours";isChecked=prefs.getBoolean("auto_refresh",true);setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("auto_refresh",enabled).apply();if(enabled) autoRefresh()} })
+  entries.addView(button("Parental PIN"){parentalSettings()})
   entries.addView(button("Manage profiles"){profiles()})
   entries.addView(button("Clear artwork memory cache"){artCache.evictAll();Toast.makeText(this,"Artwork cache cleared",Toast.LENGTH_SHORT).show()})
   entries.addView(button("Refresh subscription"){
