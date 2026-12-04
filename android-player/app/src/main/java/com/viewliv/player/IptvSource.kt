@@ -20,6 +20,34 @@ class IptvSource {
         } finally { connection.disconnect() }
     }
 
+    private fun api(server:String, user:String, password:String, action:String, id:String?=null): String {
+        val b=Uri.parse(server.trimEnd('/')+"/player_api.php").buildUpon().appendQueryParameter("username",user).appendQueryParameter("password",password).appendQueryParameter("action",action)
+        if(id!=null) b.appendQueryParameter("series_id",id)
+        return b.build().toString()
+    }
+    fun categories(server:String,user:String,password:String,section:String): Map<String,String> {
+        val action=when(section) {"live"->"get_live_categories";"movies"->"get_vod_categories";else->"get_series_categories"}
+        return request(api(server,user,password,action)) { input ->
+            val a=org.json.JSONArray(input.reader().readText())
+            (0 until a.length()).associate { i -> val o=a.getJSONObject(i); o.getString("category_id") to o.optString("category_name") }
+        }
+    }
+    fun episodes(server:String,user:String,password:String,id:String): List<CatalogItem> {
+        return request(api(server,user,password,"get_series_info",id)) { input ->
+            val obj=org.json.JSONObject(input.reader().readText()).getJSONObject("episodes")
+            val result=mutableListOf<CatalogItem>()
+            for(season in obj.keys().asSequence().sortedBy { it.toIntOrNull() ?: 0 }) {
+                val a=obj.getJSONArray(season)
+                for(i in 0 until a.length()) {
+                    val e=a.getJSONObject(i); val eid=e.getString("id"); val ext=e.optString("container_extension","mp4")
+                    val url=server.trimEnd('/')+"/series/"+Uri.encode(user)+"/"+Uri.encode(password)+"/"+Uri.encode(eid)+"."+Uri.encode(ext)
+                    result.add(CatalogItem(eid,"S"+season+" E"+e.optString("episode_num")+" • "+e.optString("title"),season,url,e.optJSONObject("info")?.optString("movie_image").orEmpty()))
+                }
+            }
+            result
+        }
+    }
+
     fun syncXtream(store: CatalogStore, profile: String, server: String, username: String, password: String, section: String) {
         val action = when(section) { "live" -> "get_live_streams"; "movies" -> "get_vod_streams"; "series" -> "get_series"; else -> error("Unknown section") }
         val base = server.trimEnd('/')
