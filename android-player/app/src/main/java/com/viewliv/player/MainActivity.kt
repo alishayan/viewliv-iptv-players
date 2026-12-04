@@ -26,6 +26,27 @@ class MainActivity : Activity() {
  private var loginPassword=""
  private var isM3u=false
  private var offset = 0
+ private val prefs by lazy { getSharedPreferences("viewliv_preferences",MODE_PRIVATE) }
+ private fun itemKey(item:CatalogItem)=profile+"|"+section+"|"+item.id
+ private fun favorite(item:CatalogItem)=prefs.getBoolean("fav:"+itemKey(item),false)
+ private fun toggleFavorite(item:CatalogItem) {
+  val value=!favorite(item);prefs.edit().putBoolean("fav:"+itemKey(item),value).apply()
+  Toast.makeText(this,if(value) "Added to favourites" else "Removed from favourites",Toast.LENGTH_SHORT).show()
+ }
+ private fun savePosition() {
+  val key=playingKey ?: return
+  val position=player?.currentPosition ?: return
+  if(position>=0) prefs.edit().putLong("resume:"+key,position).apply()
+ }
+ private var playingKey:String?=null
+ private fun details(item:CatalogItem) {
+  root.removeAllViews();label(item.name)
+  val art=ImageView(this).apply { scaleType=ImageView.ScaleType.FIT_CENTER }
+  root.addView(art,LinearLayout.LayoutParams(-1,dp(240)));artwork(art,item.logo)
+  root.addView(button(if(section=="series") "Seasons and episodes" else "Watch"){if(item.url.isNotEmpty()) play(item) else openEpisodes(item)})
+  root.addView(button(if(favorite(item)) "Remove favourite" else "Add favourite"){toggleFavorite(item);details(item)})
+  root.addView(button("Back"){browse()})
+ }
  private val images=Executors.newFixedThreadPool(3)
  private val artCache=object:android.util.LruCache<String,android.graphics.Bitmap>(24*1024*1024) { override fun sizeOf(key:String,value:android.graphics.Bitmap)=value.byteCount }
  private fun artwork(view:ImageView,url:String) {
@@ -41,7 +62,7 @@ class MainActivity : Activity() {
   }
  }
  private fun home() {
-  player?.release();player=null;root.removeAllViews()
+  savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   label("ViewLiv")
   label("Where entertainment lives")
   val banner=TextView(this).apply { text="Your entertainment\\nAll in one place".replace("\\n","\n");textSize=28f;setTextColor(Color.WHITE);setPadding(dp(24),dp(32),dp(24),dp(32));background=shape(navy,20) }
@@ -143,7 +164,8 @@ class MainActivity : Activity() {
     }
    }
   }
-  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; if(item.url.isNotEmpty()) play(item) else openEpisodes(item) }
+  list.setOnItemClickListener { _,_,position,_ -> val item=items[position]; if(s=="live") play(item) else details(item) }
+  list.setOnItemLongClickListener { _,_,position,_ -> toggleFavorite(items[position]);true }
   list.setOnScrollListener(object:AbsListView.OnScrollListener {
    override fun onScrollStateChanged(v:AbsListView?, state:Int) {}
    override fun onScroll(v:AbsListView?, first:Int, visible:Int, total:Int) { if(total>0 && first+visible>=total-8) load() }
@@ -188,11 +210,16 @@ class MainActivity : Activity() {
   root.removeAllViews();label(item.name)
   val view=PlayerView(this)
   root.addView(view,LinearLayout.LayoutParams(-1,0,1f))
-  root.addView(button("Back"){browse()})
+  root.addView(button("Back"){savePosition();browse()})
   player?.release()
   view.keepScreenOn=true
-  player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));it.prepare();it.playWhenReady=true }
+  playingKey=if(section=="live") null else itemKey(item)
+  val controls=LinearLayout(this)
+  controls.addView(button("Aspect"){view.resizeMode=(view.resizeMode+1)%5})
+  controls.addView(button("Favourite"){toggleFavorite(item)})
+  root.addView(controls)
+  player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));playingKey?.let { key -> it.seekTo(prefs.getLong("resume:"+key,0)) };it.prepare();it.playWhenReady=true }
  }
- override fun onStop(){super.onStop();player?.pause()}
- override fun onDestroy(){player?.release();worker.shutdown();images.shutdownNow();super.onDestroy()}
+ override fun onStop(){savePosition();super.onStop();player?.pause()}
+ override fun onDestroy(){savePosition();player?.release();worker.shutdown();images.shutdownNow();super.onDestroy()}
 }
