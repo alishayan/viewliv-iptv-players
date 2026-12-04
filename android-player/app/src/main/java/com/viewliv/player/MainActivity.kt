@@ -139,14 +139,47 @@ class MainActivity : Activity() {
   val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),0,0,0) };scroll.addView(body)
   shell.addView(scroll,if(wide) LinearLayout.LayoutParams(0,-1,1f) else LinearLayout.LayoutParams(-1,0,1f))
   body.addView(TextView(this).apply { text="Welcome • "+profile;textSize=18f;setTextColor(navy);setPadding(0,0,0,dp(8)) })
-  val banner=TextView(this).apply { text="Where entertainment lives\nYour entertainment, all in one place";textSize=24f;setTextColor(Color.WHITE);setPadding(dp(20),dp(24),dp(20),dp(24));background=GradientDrawable(GradientDrawable.Orientation.TL_BR,intArrayOf(Color.rgb(16,43,54),Color.rgb(36,92,92))).apply { cornerRadius=dp(18).toFloat() } }
-  body.addView(banner,LinearLayout.LayoutParams(-1,-2))
-  val tiles=LinearLayout(this)
-  body.addView(tiles)
-  for((key,title) in listOf("live" to "Live TV","movies" to "Movies","series" to "TV Series")) {
-   tiles.addView(button(title){section=key;browse()},LinearLayout.LayoutParams(0,dp(70),1f).apply { setMargins(dp(3),dp(12),dp(3),dp(8)) })
+  val hero=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;background=shape(Color.rgb(16,43,54),18);setPadding(dp(12),dp(10),dp(12),dp(10)) }
+  body.addView(hero,LinearLayout.LayoutParams(-1,dp(170)))
+  val copy=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;gravity=android.view.Gravity.CENTER_VERTICAL }
+  hero.addView(copy,LinearLayout.LayoutParams(0,-1,1f))
+  val headline=TextView(this).apply { text="Where entertainment lives";textSize=23f;setTextColor(Color.WHITE);setTypeface(null,android.graphics.Typeface.BOLD) }
+  copy.addView(headline)
+  val art=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
+  hero.addView(art,LinearLayout.LayoutParams(0,-1,1f))
+  val actions=LinearLayout(this);copy.addView(actions)
+  val p=profile
+  worker.execute {
+   val featured=store.page(p,"movies",null,"",0,30).firstOrNull{it.logo.isNotBlank() && it.url.isNotBlank()}
+   runOnUiThread { if(hero.isAttachedToWindow && featured!=null) {
+    headline.text=featured.name;artwork(art,featured.logo)
+    actions.addView(button("Watch now"){section="movies";if(locked(section,featured.category)) authorize{play(featured)} else play(featured)})
+    actions.addView(button("More info"){section="movies";if(locked(section,featured.category)) authorize{details(featured)} else details(featured)})
+   } }
   }
-  body.addView(button("Continue watching"){library(true)})
+  val tiles=LinearLayout(this);body.addView(tiles)
+  val colors=listOf(Color.rgb(36,92,92),terracotta,Color.rgb(16,43,54))
+  for((i,pair) in listOf("live" to "▣  Live TV","movies" to "▶  Movies","series" to "▤  Series").withIndex()) {
+   val (key,title)=pair
+   val tile=button(title){section=key;browse()}
+   tile.background=android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_focused),shape(Color.rgb(180,124,57)));addState(intArrayOf(),shape(colors[i])) }
+   tiles.addView(tile,LinearLayout.LayoutParams(0,dp(64),1f).apply { setMargins(dp(3),dp(10),dp(3),dp(6)) })
+  }
+  val heading=LinearLayout(this);body.addView(heading)
+  heading.addView(TextView(this).apply { text="Continue Watching";textSize=19f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD) },LinearLayout.LayoutParams(0,-2,1f))
+  heading.addView(button("View all"){library(true)})
+  val strip=HorizontalScrollView(this);val cards=LinearLayout(this);strip.addView(cards);body.addView(strip)
+  val saved=prefs.all.filter{(k,v)->k.startsWith("resume:"+p+"|movies|") && (v as? Long ?: 0)>0}.keys.take(12)
+  worker.execute {
+   val entries=saved.mapNotNull{store.find(p,"movies",it.removePrefix("resume:"+p+"|movies|"))}
+   runOnUiThread { if(cards.isAttachedToWindow) for(item in entries) {
+    val card=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(4),dp(4),dp(4),dp(4)) }
+    cards.addView(card,LinearLayout.LayoutParams(dp(145),-2))
+    val image=ImageView(this).apply { scaleType=ImageView.ScaleType.CENTER_CROP }
+    card.addView(image,LinearLayout.LayoutParams(-1,dp(82)));artwork(image,item.logo)
+    card.addView(button(item.name){section="movies";if(locked(section,item.category)) authorize{play(item)} else play(item)})
+   } }
+  }
  }
  private val terracotta = Color.rgb(185,79,45)
  private fun dp(n:Int) = (n*resources.displayMetrics.density).toInt()
