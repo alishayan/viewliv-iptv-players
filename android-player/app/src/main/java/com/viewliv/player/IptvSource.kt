@@ -25,6 +25,17 @@ class IptvSource {
         if(id!=null) b.appendQueryParameter("series_id",id)
         return b.build().toString()
     }
+    fun shortEpg(server:String,user:String,password:String,channel:String): List<String> {
+        val endpoint=Uri.parse(api(server,user,password,"get_short_epg")).buildUpon().appendQueryParameter("stream_id",channel).appendQueryParameter("limit","12").build().toString()
+        return request(endpoint) { input ->
+            val a=org.json.JSONObject(input.reader().readText()).optJSONArray("epg_listings") ?: org.json.JSONArray()
+            fun decode(s:String):String = runCatching { String(android.util.Base64.decode(s,android.util.Base64.DEFAULT),Charsets.UTF_8) }.getOrDefault(s)
+            (0 until a.length()).map { i ->
+                val o=a.getJSONObject(i)
+                o.optString("start")+" – "+o.optString("end")+"\n"+decode(o.optString("title"))+"\n"+decode(o.optString("description"))
+            }
+        }
+    }
     fun categories(server:String,user:String,password:String,section:String): Map<String,String> {
         val action=when(section) {"live"->"get_live_categories";"movies"->"get_vod_categories";else->"get_series_categories"}
         return request(api(server,user,password,action)) { input ->
