@@ -75,7 +75,7 @@ class MainActivity : Activity() {
   root.addView(button(if(favorite(item)) "Remove favourite" else "Add favourite"){toggleFavorite(item);details(item)})
   root.addView(button("Back"){browse()})
  }
- private val images=Executors.newFixedThreadPool(3)
+ private val images=java.util.concurrent.ThreadPoolExecutor(3,3,0L,java.util.concurrent.TimeUnit.MILLISECONDS,java.util.concurrent.ArrayBlockingQueue<Runnable>(96),java.util.concurrent.ThreadPoolExecutor.DiscardOldestPolicy())
  private val artCache=object:android.util.LruCache<String,android.graphics.Bitmap>(24*1024*1024) { override fun sizeOf(key:String,value:android.graphics.Bitmap)=value.byteCount }
  private fun artwork(view:ImageView,url:String) {
   view.tag=url;view.setImageDrawable(null)
@@ -97,6 +97,26 @@ class MainActivity : Activity() {
    else -> android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
   }
  }
+ private val refreshWorker=Executors.newSingleThreadExecutor()
+ private val refreshing=java.util.concurrent.atomic.AtomicBoolean(false)
+ private fun autoRefresh() {
+  val p=profile;val address=serverUrl;val u=loginUser;val pw=loginPassword;val m3u=isM3u
+  if(p.isBlank() || address.isBlank() || !prefs.getBoolean("auto_refresh",true)) return
+  if(System.currentTimeMillis()-prefs.getLong("last_refresh:"+p,0)<86400000L) return
+  if(!refreshing.compareAndSet(false,true)) return
+  refreshWorker.execute {
+   try {
+    if(m3u) IptvSource().syncM3u(store,p,address)
+    else for(s in listOf("live","movies","series")) IptvSource().syncXtream(store,p,address,u,pw,s)
+    prefs.edit().putLong("last_refresh:"+p,System.currentTimeMillis()).apply()
+   } catch(_:Exception) {} finally { refreshing.set(false) }
+  }
+ }
+ private val refreshHandler=android.os.Handler(android.os.Looper.getMainLooper())
+ private val refreshTick=object:Runnable {
+  override fun run(){autoRefresh();refreshHandler.postDelayed(this,3600000L)}
+ }
+ override fun onStart(){super.onStart();refreshHandler.removeCallbacks(refreshTick);refreshHandler.post(refreshTick)}
  private fun home() {
   savePosition();playingKey=null;player?.release();player=null;root.removeAllViews()
   val scroll=ScrollView(this);val body=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL };scroll.addView(body);root.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
@@ -189,7 +209,9 @@ class MainActivity : Activity() {
      else IptvSource().syncXtream(store,p,address,u,pw,"live")
      runCatching { saveProfile(p,address,u,pw,m3u) }
      runOnUiThread { section="live"; offset=0; home() }
-     if(!m3u) for(s in listOf("movies","series")) try { IptvSource().syncXtream(store,p,address,u,pw,s) } catch(_:Exception) {}
+     var complete=true
+     if(!m3u) for(s in listOf("movies","series")) try { IptvSource().syncXtream(store,p,address,u,pw,s) } catch(_:Exception) { complete=false }
+     if(complete) prefs.edit().putLong("last_refresh:"+p,System.currentTimeMillis()).apply()
     } catch(_:Exception) { runOnUiThread { status.text="Connection failed. Check server and credentials." } }
    }
   }
@@ -314,6 +336,7 @@ class MainActivity : Activity() {
    val options=arrayOf("Landscape","Portrait","Automatic")
    android.app.AlertDialog.Builder(this).setTitle("Screen orientation (phones and tablets)").setSingleChoiceItems(options,options.indexOf(prefs.getString("orientation","Landscape"))){d,i->prefs.edit().putString("orientation",options[i]).apply();d.dismiss();applyOrientation();settings()}.setNegativeButton("Cancel",null).show()
   })
+  entries.addView(Switch(this).apply { text="Automatic refresh every 24 hours";isChecked=prefs.getBoolean("auto_refresh",true);setOnCheckedChangeListener{_,enabled->prefs.edit().putBoolean("auto_refresh",enabled).apply();if(enabled) autoRefresh()} })
   entries.addView(button("Manage profiles"){profiles()})
   entries.addView(button("Clear artwork memory cache"){artCache.evictAll();Toast.makeText(this,"Artwork cache cleared",Toast.LENGTH_SHORT).show()})
   entries.addView(button("Refresh subscription"){
@@ -343,6 +366,6 @@ class MainActivity : Activity() {
   root.addView(controls)
   player=ExoPlayer.Builder(this).build().also { view.player=it;it.setMediaItem(MediaItem.fromUri(item.url));playingKey?.let { key -> it.seekTo(prefs.getLong("resume:"+key,0)) };it.prepare();it.playWhenReady=true }
  }
- override fun onStop(){savePosition();super.onStop();player?.pause()}
- override fun onDestroy(){savePosition();player?.release();worker.shutdown();images.shutdownNow();super.onDestroy()}
+ override fun onStop(){refreshHandler.removeCallbacks(refreshTick);savePosition();super.onStop();player?.pause()}
+ override fun onDestroy(){savePosition();player?.release();worker.shutdown();refreshWorker.shutdown();images.shutdownNow();super.onDestroy()}
 }
