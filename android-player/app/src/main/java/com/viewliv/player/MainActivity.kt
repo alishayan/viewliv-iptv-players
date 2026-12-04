@@ -637,17 +637,21 @@ class MainActivity : Activity() {
   savePosition();playingKey=null;player?.release();player=null;closeMulti()
   root.removeAllViews();label("Multiscreen • select up to four channels")
   val grid=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
-  root.addView(grid,LinearLayout.LayoutParams(-1,dp((resources.configuration.screenHeightDp-210).coerceAtLeast(300))))
+  root.addView(grid,LinearLayout.LayoutParams(-1,dp((resources.configuration.screenHeightDp-300).coerceAtLeast(180))))
   val p=profile
   val slots=mutableListOf<PlayerView>()
+  val cells=mutableListOf<LinearLayout>()
+  val rows=mutableListOf<LinearLayout>()
+  val selectors=mutableListOf<Button>()
   for(rowIndex in 0..1) {
-   val row=LinearLayout(this);grid.addView(row,LinearLayout.LayoutParams(-1,0,1f))
+   val row=LinearLayout(this);rows.add(row);grid.addView(row,LinearLayout.LayoutParams(-1,0,1f))
    for(col in 0..1) {
     val cell=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
+    cells.add(cell)
     row.addView(cell,LinearLayout.LayoutParams(0,-1,1f))
     val view=PlayerView(this).apply { useController=false;keepScreenOn=true }
     cell.addView(view,LinearLayout.LayoutParams(-1,0,1f));slots.add(view)
-    cell.addView(button("Select channel"){
+    val selector=button("Select channel"){
      val input=EditText(this).apply { hint="Search channel name";setSingleLine(true) }
      android.app.AlertDialog.Builder(this).setTitle("Find channel").setView(input).setNegativeButton("Cancel",null).setPositiveButton("Search"){_,_->
       val query=input.text.toString()
@@ -664,10 +668,32 @@ class MainActivity : Activity() {
        } }
       }
      }.show()
-    })
+    }
+    selectors.add(selector);cell.addView(selector)
     cell.addView(button("Audio"){extraPlayers.forEach{it.volume=if(it===view.player) 1f else 0f}})
    }
   }
+  val controls=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(8),dp(4),dp(8),dp(4));background=shape(Color.rgb(250,241,229),16) }
+  val focus=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
+  focus.addView(TextView(this).apply { text="Audio Focus";textSize=14f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(dp(4),0,dp(8),0) })
+  slots.forEachIndexed { index,view -> focus.addView(button("Screen ${index+1}"){extraPlayers.forEach{it.volume=if(it===view.player)1f else 0f}},LinearLayout.LayoutParams(0,dp(42),1f)) }
+  controls.addView(focus)
+  val layout=LinearLayout(this).apply { gravity=android.view.Gravity.CENTER_VERTICAL }
+  layout.addView(TextView(this).apply { text="Layout";textSize=14f;setTextColor(navy);setTypeface(null,android.graphics.Typeface.BOLD);setPadding(dp(4),0,dp(8),0) })
+  fun setLayout(count:Int) {
+   cells.forEachIndexed { i,cell->cell.visibility=if(i<count) View.VISIBLE else View.GONE }
+   rows.forEachIndexed { i,row->row.visibility=if(i*2<count) View.VISIBLE else View.GONE }
+  }
+  layout.addView(button("1"){setLayout(1)},LinearLayout.LayoutParams(0,dp(40),1f))
+  layout.addView(button("2"){setLayout(2)},LinearLayout.LayoutParams(0,dp(40),1f))
+  layout.addView(button("4"){setLayout(4)},LinearLayout.LayoutParams(0,dp(40),1f))
+  layout.addView(button("＋ Add Screen"){
+   val empty=slots.indexOfFirst{it.player==null}
+   if(empty<0) Toast.makeText(this,"All four screens are in use",Toast.LENGTH_SHORT).show()
+   else {setLayout((empty+1).coerceAtLeast(2));selectors[empty].performClick()}
+  },LinearLayout.LayoutParams(0,dp(40),2f))
+  controls.addView(layout)
+  root.addView(controls,LinearLayout.LayoutParams(-1,dp(94)))
   root.addView(button("Home"){closeMulti();home()})
   installChrome("Multi-Screen","Multi-Screen")
  }
