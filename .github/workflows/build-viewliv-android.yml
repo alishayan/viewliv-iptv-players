@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/build-viewliv-android.yml'
+      - 'android-player/**'
 permissions:
   contents: read
 jobs:

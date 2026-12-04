@@ -45,16 +45,36 @@ class IptvSource {
             (0 until a.length()).mapNotNull { i ->
                 val o=a.optJSONObject(i) ?: return@mapNotNull null
                 val start=o.optString("start");val end=o.optString("end")
-                val duration=((o.optLong("stop_timestamp",o.optLong("end_timestamp",0))-o.optLong("start_timestamp",0))/60).toInt()
-                Programme(decode(o.optString("title")),decode(o.optString("description")),start,end,o.optString("has_archive") in listOf("1","true"),duration)
+                val startTimestamp=o.optLong("start_timestamp",0)
+                val stopTimestamp=o.optLong("stop_timestamp",o.optLong("end_timestamp",0))
+                val duration=if(startTimestamp>0 && stopTimestamp>startTimestamp) ((stopTimestamp-startTimestamp)/60).toInt() else durationMinutes(start,end)
+                val archive=o.optString("has_archive").equals("1",true) || o.optString("has_archive").equals("true",true) || o.optBoolean("has_archive") || o.optString("tv_archive").equals("1",true)
+                Programme(decode(o.optString("title")),decode(o.optString("description")),start,end,archive,duration)
             }
         }
     }
+    private fun durationMinutes(start:String,end:String):Int {
+        val formats=listOf("yyyy-MM-dd HH:mm:ss","yyyy-MM-dd HH:mm","yyyy-MM-dd'T'HH:mm:ss")
+        for(pattern in formats) runCatching {
+            val format=java.text.SimpleDateFormat(pattern,java.util.Locale.US).apply { isLenient=false }
+            val from=format.parse(start)?.time ?: return@runCatching
+            val to=format.parse(end)?.time ?: return@runCatching
+            if(to>from) return ((to-from)/60000L).toInt()
+        }
+        return 0
+    }
     fun archiveUrl(server:String,user:String,password:String,channel:String,programme:Programme):String {
         require(programme.archive && programme.minutes in 1..1440)
-        require(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}(:[0-9]{2})?").matches(programme.start))
-        val stamp=programme.start.take(16).replace(' ',':').replace(':','-').let { it.substring(0,10)+":"+it.substring(11,13)+"-"+it.substring(14,16) }
+        val stamp=archiveTimestamp(programme.start) ?: error("Invalid archive start time")
         return server.trimEnd('/')+"/timeshift/"+Uri.encode(user)+"/"+Uri.encode(password)+"/"+programme.minutes+"/"+stamp+"/"+Uri.encode(channel)+".m3u8"
+    }
+    private fun archiveTimestamp(value:String):String? {
+        val formats=listOf("yyyy-MM-dd HH:mm:ss","yyyy-MM-dd HH:mm","yyyy-MM-dd'T'HH:mm:ssXXX","yyyy-MM-dd'T'HH:mm:ssX")
+        for(pattern in formats) {
+            val date=runCatching { java.text.SimpleDateFormat(pattern,java.util.Locale.US).apply { isLenient=false }.parse(value) }.getOrNull()
+            if(date!=null) return java.text.SimpleDateFormat("yyyy-MM-dd:HH-mm",java.util.Locale.US).format(date)
+        }
+        return null
     }
     fun categories(server:String,user:String,password:String,section:String): Map<String,String> {
         val action=when(section) {"live"->"get_live_categories";"movies"->"get_vod_categories";else->"get_series_categories"}
